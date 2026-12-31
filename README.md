@@ -14,7 +14,7 @@ An internal tool where employees check in and out of work and administrators man
 
 It also has a `seed:admin` script.
 
-**Frontend scaffold (T15).** A Next.js 16 app with sign-in, session restore and a signed-in shell with role-based navigation. The employee dashboard and admin pages come next (T16–T18). Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
+**Frontend (T15–T16).** A Next.js 16 app with sign-in, session restore, a signed-in shell, the employee dashboard (check-in/out with a live timer, today's sessions) and the attendance history page. Admin pages come next (T17–T18). Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
 
 ## Development setup
 
@@ -33,7 +33,7 @@ npm run dev -w backend           # API on http://localhost:4000
 npm run dev -w frontend          # web app on http://localhost:3000
 ```
 
-The frontend calls `http://localhost:4000/api/v1` by default. Override it in `frontend/.env.local` (see `frontend/.env.example`). The API only accepts browser calls from origins listed in `CORS_ORIGIN` (default `http://localhost:3000`).
+The frontend calls `http://localhost:4000/api/v1` and shows times in `Asia/Kolkata` by default. Override either in `frontend/.env.local` (see `frontend/.env.example`). Keep `NEXT_PUBLIC_APP_TIMEZONE` equal to the backend's `APP_TIMEZONE`. The API only accepts browser calls from origins listed in `CORS_ORIGIN` (default `http://localhost:3000`).
 
 | Command (from repo root) | Purpose |
 |---|---|

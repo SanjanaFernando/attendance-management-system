@@ -224,7 +224,13 @@ A small in-house middleware writes one JSON line per request (`requestId`, metho
 - If the API is down while restoring, the token is kept and the shell offers **Retry** instead of logging the user out.
 - `<AppShell>` (layout of the `(app)` route group) redirects anonymous users to `/login?next=…`. `next` is validated against open redirects (`lib/navigation.ts`). Role-based page guards (`<RequireRole>`) are added in T19. Until then they are UX only, since the API enforces access.
 - Styling: Tailwind CSS (ships with `create-next-app`, no component library).
-- Data fetching: a typed `apiClient` (`fetch` wrapper that adds the token, parses the envelope, throws a typed `ApiError`, and calls `logout()` on 401). There's no React Query or SWR, because the screens are few and simple.
+- Data fetching: a typed `apiClient` (`fetch` wrapper that adds the token, parses the envelope, throws a typed `ApiError`, and calls `logout()` on 401). There's no React Query or SWR, because the screens are few and simple. Screens use one small hook, `useApiResource(key, load)` (`lib/use-api-resource.ts`):
+  - it fetches when `key` changes, and `null` means wait;
+  - `loading` is derived from whether the latest finished request matches the current key, so no state is set synchronously in effects;
+  - the previous data stays visible while reloading;
+  - stale requests are aborted.
+- Live timers read a shared one-second clock store (`lib/clock.ts`, `useSyncExternalStore`) instead of calling `Date.now()` during render.
+- Times are displayed in the **company timezone** (`NEXT_PUBLIC_APP_TIMEZONE`, default `Asia/Kolkata`, kept equal to the backend's `APP_TIMEZONE`). Work dates are formatted as calendar dates without any timezone shift. "Today" on the dashboard is the server's `today.workDate`, never the browser's date.
 
 ### 5.2 Routes
 
@@ -258,7 +264,7 @@ frontend/src/
 ├── components/                       Button, Table, Pagination, DateRangePicker, StatusBadge…
 ├── features/
 │   ├── auth/                         AuthStore, AuthProvider/useAuth, AppShell, LoginForm
-│   ├── attendance/                   CheckInOutCard, SessionsTable, hooks
+│   ├── attendance/                   attendance-api, today-summary, CheckInOutCard, SessionsTable, SessionStatusBadge
 │   ├── employees/                    EmployeeForm, EmployeesTable
 │   └── reports/                      SummaryTable
 └── lib/
@@ -266,8 +272,11 @@ frontend/src/
     ├── types.ts                      DTO types mirroring 04-api-specification.md
     ├── token-storage.ts              guarded sessionStorage access (injectable for tests)
     ├── navigation.ts                 homeFor(role), safeNextPath (open-redirect guard)
-    ├── config.ts                     NEXT_PUBLIC_API_URL
-    └── format.ts                     duration & date formatting (T16)
+    ├── config.ts                     NEXT_PUBLIC_API_URL, NEXT_PUBLIC_APP_TIMEZONE
+    ├── format.ts                     time / work date / duration / clock formatting
+    ├── error-message.ts              ApiError → user-facing message (no raw server text)
+    ├── use-api-resource.ts           keyed data loading hook
+    └── clock.ts                      shared ticking clock for live timers
 ```
 
 ## 6. Key flow: check-in
