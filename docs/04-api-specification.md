@@ -142,7 +142,7 @@ interface AdminAttendanceSessionDTO extends AttendanceSessionDTO {
 
 ### 3.1 `GET /health`
 
-`200 { "data": { "status": "ok", "db": "up", "time": "2026-03-02T03:32:00.000Z" } }`. Returns `503` with `db: "down"` if the DB ping fails.
+`200 { "data": { "status": "ok", "db": "up", "time": "2026-03-02T03:32:00.000Z" } }`. Returns `503 { "data": { "status": "degraded", "db": "down", "time": "…" } }` if the DB is not connected or the ping does not answer within 2 s.
 
 ---
 

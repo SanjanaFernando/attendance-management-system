@@ -6,7 +6,7 @@ An internal tool where employees check in and out of work and administrators man
 
 ## Status
 
-**Scaffolding.** The backend workspace and tooling exist (T02). There is no application functionality yet. Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
+**Foundation.** The backend boots with validated config, connects to MongoDB and serves `GET /api/v1/health` (T03). There are no business features yet. Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
 
 ## Development setup
 
@@ -19,7 +19,10 @@ cp backend/.env.example backend/.env   # then fill in real values
 
 | Command (from repo root) | Purpose |
 |---|---|
+| `npm run dev -w backend` | Run the API with auto-reload (reads `backend/.env`) |
 | `npm run build` | Compile all workspaces (`backend/dist`) |
+| `npm start -w backend` | Run the compiled API (reads `backend/.env` if present) |
+| `npm test` | Run all test suites |
 | `npm run typecheck` | Type-check source, tests and scripts |
 | `npm run lint` | ESLint (type-aware) |
 | `npm run format` / `npm run format:check` | Prettier write / check |

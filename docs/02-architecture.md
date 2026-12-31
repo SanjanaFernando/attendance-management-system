@@ -119,13 +119,14 @@ sequenceDiagram
 ```text
 backend/
 ├── src/
-│   ├── app.ts                    builds the Express app (no listen), used by tests
+│   ├── app.ts                    createApp(config): builds the Express app (no listen, no DB), used by tests
 │   ├── server.ts                 connects DB, starts listening, graceful shutdown
 │   ├── config/
 │   │   └── env.ts                Zod-validated process.env → typed config (fails fast)
 │   ├── db/
-│   │   └── connect.ts            mongoose.connect + sanitizeFilter, strictQuery
+│   │   └── connect.ts            mongoose.connect (strictQuery, autoIndex off in production), pingDatabase
 │   ├── lib/
+│   │   ├── logger.ts             one-line JSON logger (stdout/stderr)
 │   │   ├── errors.ts             AppError + error code catalogue
 │   │   ├── jwt.ts                sign/verify with fixed algorithm
 │   │   ├── password.ts           bcrypt hash/compare + dummy hash for timing
