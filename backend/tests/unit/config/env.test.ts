@@ -14,7 +14,12 @@ function issuesFor(env: NodeJS.ProcessEnv): readonly string[] {
 
 describe('parseEnv', () => {
   it('accepts a minimal valid environment and applies defaults', () => {
-    const config = parseEnv({ ...TEST_ENV, NODE_ENV: undefined, BCRYPT_COST: undefined });
+    const config = parseEnv({
+      ...TEST_ENV,
+      NODE_ENV: undefined,
+      BCRYPT_COST: undefined,
+      LOGIN_RATE_LIMIT_MAX: undefined,
+    });
 
     expect(config).toMatchObject({
       NODE_ENV: 'development',

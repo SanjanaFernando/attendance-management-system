@@ -153,7 +153,12 @@ interface AdminAttendanceSessionDTO extends AttendanceSessionDTO {
 
 ### 3.2 `POST /auth/login`
 
-Rate limit: `LOGIN_RATE_LIMIT_MAX` attempts per `LOGIN_RATE_LIMIT_WINDOW_MIN` per IP+email (default 5 / 15 min), plus a looser per-IP limit (default 50 / 15 min).
+Rate limit (checked before validation, so malformed requests count too):
+- per IP + email: `LOGIN_RATE_LIMIT_MAX` **failed** attempts per `LOGIN_RATE_LIMIT_WINDOW_MIN` (default 5 / 15 min). Successful logins don't count. The email is compared case-insensitively. Once the limit is hit, even the correct password gets `429` until the window resets.
+- per IP: 10 × `LOGIN_RATE_LIMIT_MAX` attempts of any outcome per window (default 50 / 15 min), against one address trying many emails.
+- `429` responses carry `Retry-After` (seconds). All responses carry the standard `RateLimit` / `RateLimit-Policy` headers.
+
+The login and `/auth/me` responses carry `Cache-Control: no-store`.
 
 Request:
 

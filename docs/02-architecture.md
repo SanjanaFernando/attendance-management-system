@@ -66,6 +66,8 @@ Two independent apps share a repo through npm workspaces. They don't share a cod
 | **Schemas** (`*.schemas.ts`) | Zod definitions for body/query/params, inferred TS input types | — |
 | **Mappers** (`*.mapper.ts`) | DB document → public DTO (whitelist fields, so `passwordHash` can never leak) | — |
 
+**Configuration reaches handlers through factories, not globals.** `createApp(config)` → `createApiRouter(config)` → `createAuthRouter(config)`, and middleware such as `authenticate({ jwtSecret })` and `loginRateLimit({...})` are built there. Services receive only the values they need (e.g. `AuthSettings { jwtSecret, jwtExpiresInSeconds, bcryptCost }`) and never read `process.env`, so tests can build an app with any secret or limit.
+
 There is **no generic repository layer**. Services call Mongoose models directly, and complex queries such as the report aggregation sit in a dedicated function inside the module. Mongoose already is a data-access abstraction, and wrapping it again adds code without adding value at this size (ADR-005).
 
 ### 4.2 Request lifecycle

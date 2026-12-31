@@ -6,7 +6,7 @@ An internal tool where employees check in and out of work and administrators man
 
 ## Status
 
-**Foundation.** The backend boots with validated config, connects to MongoDB and serves `GET /api/v1/health` (T03). There are no business features yet. Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
+**Authentication.** The backend serves `GET /api/v1/health`, `POST /api/v1/auth/login` (rate-limited) and `GET /api/v1/auth/me`, and has a `seed:admin` script for the first admin (T03–T07). Employee and attendance features come next. Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
 
 ## Development setup
 

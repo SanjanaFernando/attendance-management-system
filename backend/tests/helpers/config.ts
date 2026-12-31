@@ -7,6 +7,8 @@ export const TEST_ENV = {
   JWT_SECRET: 'test-secret-that-is-definitely-longer-than-32-chars',
   CORS_ORIGIN: 'http://localhost:3000',
   BCRYPT_COST: '4',
+  // High so ordinary suites never hit the login limiter; the rate-limit suite overrides it.
+  LOGIN_RATE_LIMIT_MAX: '1000',
 } as const satisfies NodeJS.ProcessEnv;
 
 export function testConfig(overrides: NodeJS.ProcessEnv = {}): AppConfig {

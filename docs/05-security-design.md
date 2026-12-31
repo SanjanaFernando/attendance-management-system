@@ -108,7 +108,7 @@ Organised by the OWASP API Security Top 10 (2023), plus a few web-specific items
 | # | Threat | Where it could happen | Mitigation |
 |---|---|---|---|
 | T1 | **Broken object-level authorization** (API1) | An employee reads or edits another user's sessions by changing an ID | Self endpoints have no ID parameter. Admin endpoints require ADMIN. Integration tests cover each endpoint × role. |
-| T2 | **Broken authentication** (API2) | Brute force, credential stuffing, weak tokens | Rate limiting per IP+email and per IP, bcrypt, generic error messages, short-lived HS256 tokens with a strong secret, revocation through `tokenVersion` |
+| T2 | **Broken authentication** (API2) | Brute force, credential stuffing, weak tokens | Rate limiting: 5 failed attempts per IP+email (successes don't count, so legitimate users aren't locked out) and 50 attempts per IP per 15 min, checked before validation. bcrypt, generic error messages, short-lived HS256 tokens with a strong secret, revocation through `tokenVersion`, `Cache-Control: no-store` on token responses. |
 | T3 | **Excessive data exposure** (API3) | `passwordHash` / `tokenVersion` leaking through `res.json(doc)` | Whitelisting DTO mappers, `select: false`, `toJSON` transform, regression test |
 | T4 | **Unrestricted resource consumption** (API4) | Huge pages, huge date ranges, large bodies, bcrypt CPU exhaustion | `limit ≤ 100`, range ≤ 366 days, `express.json({ limit: '10kb' })`, password ≤ 72 bytes, rate limits on bcrypt endpoints |
 | T5 | **Broken function-level authorization** (API5) | Employee calls admin endpoints | Router-level `authorize('ADMIN')`. Role check happens before validation. Table-driven permission tests. |

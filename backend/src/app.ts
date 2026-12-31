@@ -30,7 +30,7 @@ export function createApp(config: AppConfig): Express {
   );
   app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
-  app.use(API_PREFIX, createApiRouter());
+  app.use(API_PREFIX, createApiRouter(config));
 
   app.use(notFound);
   app.use(errorHandler);
