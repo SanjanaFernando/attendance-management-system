@@ -1,0 +1,176 @@
+# 06 — Testing Strategy
+
+> **Status:** Draft v0.1. Related ADR: [ADR-008](adr/ADR-008-testing-stack.md).
+
+## 1. Goals
+
+- Prove the **business rules** (one open session, server timestamps, ownership, last admin) and the **security rules** (401/403 everywhere, no hash leaks).
+- Cover both **successful and unsuccessful** paths for every endpoint.
+- Run fully offline in seconds: `npm test` needs no Atlas connection and no running server.
+
+## 2. Test pyramid
+
+```mermaid
+flowchart TB
+    E2E["Manual E2E checklist (+ optional Playwright smoke)<br/>few"]
+    INT["Backend integration tests<br/>Supertest → Express app → in-memory MongoDB<br/>most of the value"]
+    UNIT["Unit tests<br/>pure functions, schemas, middleware, error mapping<br/>fast"]
+    FE["Frontend component tests<br/>a handful of critical components"]
+    E2E --> INT --> UNIT
+    INT --- FE
+```
+
+The emphasis is deliberately on **integration tests**. Most of the risk in this system is the interplay between Express, Mongoose, indexes and authorization, and mocks would hide exactly those problems.
+
+## 3. Tooling
+
+| Tool | Use |
+|---|---|
+| Vitest | Test runner (backend and frontend). Native TS/ESM, fast. |
+| Supertest | HTTP assertions against `app` (built by `createApp()`, no `listen`) |
+| mongodb-memory-server (`MongoMemoryReplSet`, 1 node) | A real `mongod` in-process. Replica set mode enables transactions for the deactivation flow. |
+| @testing-library/react + jsdom | Frontend component tests |
+| (optional) Playwright | One smoke flow: login → check-in → check-out |
+
+Test configuration: `BCRYPT_COST=4`, a fixed `JWT_SECRET`, `APP_TIMEZONE=Asia/Kolkata` (a non-UTC zone, so timezone bugs show up), and high rate limits, except in the rate-limit suite, which sets low ones.
+
+## 4. Test environment and data
+
+- `tests/setup.ts`: start the replica set once per run, connect Mongoose, **`await Promise.all([User.init(), AttendanceSession.init()])`** so the unique and partial indexes exist before any test, and clear collections `beforeEach`.
+- Factories in `tests/helpers/factories.ts`: `createUser({ role, status, ... })` and `createSession({ employeeId, status, checkInAt })`. Factories insert directly with models, so tests can set up historical sessions, which the API itself cannot do.
+- `loginAs(user)` helper returns a bearer token through the real login endpoint (one test), or signs a token directly for speed (all other tests).
+- Time control: services take the time from a tiny `clock.now()` module, so tests can stub it with `vi.spyOn(clock, 'now')` for midnight/DST cases without fake timers interfering with the Mongo driver.
+
+## 5. Unit tests
+
+| Area | Cases |
+|---|---|
+| `lib/time.toWorkDate` | UTC vs `Asia/Kolkata` around midnight. A DST zone (`Europe/London`) at the transition. Output format `YYYY-MM-DD`. |
+| Duration helper / mapper | Closed session duration. Open session returns `null`. |
+| Zod schemas | Login: normalises email, rejects password over 72 bytes. Create employee: code format, uppercasing, strict extra keys. Date range: `from > to`, span over 366, invalid dates (`2026-02-30`). ObjectId param. Empty check-in body rejects `checkInAt`. |
+| `password.ts` | hash/compare round trip. Different hashes for the same password. |
+| `jwt.ts` | sign/verify. Expired token. Wrong secret. `alg: none` token rejected. |
+| `authorize` middleware | Allowed role calls `next()`. Other role produces `FORBIDDEN`. |
+| `errorHandler` | AppError, ZodError, E11000 per index name, JWT error, unknown error (no stack in body), malformed JSON. |
+| `user.mapper` | Output keys exactly match `UserDTO` (no `passwordHash`, `tokenVersion`, `_id`, `__v`). |
+| Regex escape for search | `.*` and `(` are treated literally. |
+| `config/env` | Missing `JWT_SECRET` throws. A short secret throws. An invalid timezone throws. |
+
+## 6. Integration tests (Supertest)
+
+### 6.1 Auth
+
+| Case | Expect |
+|---|---|
+| Valid login | 200, token, `UserDTO`, no `passwordHash`, `lastLoginAt` set |
+| Email with different case / spaces | 200 |
+| Wrong password / unknown email / inactive user | 401 `INVALID_CREDENTIALS`, **identical bodies** |
+| NoSQL operator in body (`{ "email": { "$ne": null } }`) | 400 |
+| Over rate limit | 429 with `Retry-After` |
+| `/auth/me` with no / malformed / expired / wrong-secret token | 401 |
+| Token issued before deactivation | 401 |
+| Token issued before password change | 401. The new token works. |
+| Role demoted while token live | Next admin call returns 403 |
+| Change password: wrong current / weak new / same as current | 401 / 400 / 400 |
+
+### 6.2 Permission matrix (table-driven)
+
+One parameterised suite iterates over **every endpoint** × `{ no token, EMPLOYEE, ADMIN }` and asserts the expected class of status (`401` / `403` / allowed). The matrix is defined once, next to the route list, so adding a route without adding a row fails the suite. A simple check compares it with `app._router` routes.
+
+### 6.3 Ownership
+
+| Case | Expect |
+|---|---|
+| Employee A's `/attendance/me` after both A and B have sessions | Only A's sessions |
+| Employee A's check-out while only B has an open session | 409 `NO_OPEN_SESSION`, B's session untouched |
+| Employee sends `employeeId` in check-in body or `/attendance/me` query | 400 (strict schema) |
+| Employee calls `GET /attendance?employeeId=B` | 403 |
+| Employee calls `POST /attendance/:id/force-close` on own or other session | 403 |
+
+### 6.4 Employees (admin)
+
+Create: success (201, `Location`, normalised email/code). Duplicate email (case-insensitive) → 409. Duplicate code → 409. Weak password → 400. Extra key `status` → 400.
+List: pagination meta, search by partial name/code/email, filters, regex metacharacters are safe, `limit=101` → 400.
+Get: 200 / 404 / invalid id 400.
+Update: success. `employeeCode` in body → 400. Duplicate email → 409. Demote self → 409. Demote last admin → 409.
+Deactivate: success with no open session. Success **with** an open session: session CLOSED, `closeReason=DEACTIVATION`, duration set, user's token now 401. Already inactive → 409. Self → 409. Last admin → 409. History still listed afterwards.
+Reactivate: success, can log in again. Already active → 409.
+Reset password: 204, old token 401, new password logs in.
+
+### 6.5 Attendance: functional
+
+| Case | Expect |
+|---|---|
+| Check-in | 201, `status OPEN`, `checkInAt` ≈ server now (±2 s), `workDate` correct for `APP_TIMEZONE` |
+| Check-in with `checkInAt` in body | 400, and no session created |
+| Second check-in | 409 `ALREADY_CHECKED_IN` with `details.openSession` |
+| Check-out | 200, `CLOSED`, `durationSeconds` equal to the stubbed elapsed time, `closeReason EMPLOYEE` |
+| Check-out with no open session | 409 |
+| Check-in → out → in → out on the same day | Two sessions. `/me/current.today` totals = sum. |
+| Check-in at 23:50 local, check-out 00:20 next day | `workDate` = check-in date, duration 30 min |
+| `/me` default range, custom range, `from > to`, span over 366 days | 200 / 200 / 400 / 400 |
+| Sort order | `workDate` desc, `checkInAt` desc |
+| Admin force-close of an open session | 200, `closeReason ADMIN`, `closedBy` = admin, employee can check in again |
+| Force-close of an already closed session | 409. Unknown id → 404. |
+
+### 6.6 Attendance: concurrency (CLAUDE.md requirement)
+
+| Case | Method | Expect |
+|---|---|---|
+| **Concurrent check-ins** | `Promise.all` of 10 parallel `POST /check-in` for the same user | Exactly **1 × 201** and **9 × 409**. `countDocuments({ employeeId, status: 'OPEN' }) === 1`. |
+| Concurrent check-outs | 10 parallel `POST /check-out` with one open session | Exactly 1 × 200 and 9 × 409. Session `checkOutAt` set once. |
+| Concurrent check-in + check-out | Open session present. Fire check-out and check-in together, repeated 20 times. | Invariant holds after each round: ≤ 1 OPEN session. No 500s. |
+| Different users in parallel | 10 users each check in concurrently | 10 × 201, which shows the index is per employee and not global |
+| Deactivate during check-in | Parallel deactivate + check-in | Final state: user INACTIVE and **no OPEN session** |
+
+The last row checks for a real race: check-in passes `authenticate`, then deactivation commits and closes sessions, then the check-in insert lands. **Mitigation to implement:** after a successful insert, the check-in service re-reads the user's status. If the user is `INACTIVE`, it closes the session with `closeReason: DEACTIVATION` and returns 401. The test proves this.
+
+The concurrency tests run against the real partial unique index (not mocks), which is why index creation is awaited in setup.
+
+### 6.7 Reports
+
+Summary: aggregates multiple sessions per day per employee correctly. Open sessions add 0 seconds and set `hasOpenSession`. `exceedsMaxDuration` is true for an open session older than `MAX_SESSION_HOURS`. Filter by `employeeId` and `department`. Deactivated employees' past days are still included. `from`/`to` are required. Pagination plus `grandTotalSeconds`.
+Today: counts and the `currentlyCheckedIn` list are correct. Inactive users are excluded from `activeEmployees`.
+
+### 6.8 Cross-cutting
+
+- Unknown route → 404 envelope. Malformed JSON → 400 `INVALID_JSON`. Body over 10 kB → 413.
+- Every error response matches the envelope schema, including `requestId`.
+- Helmet headers are present. `x-powered-by` is absent.
+- **Leak guard:** a Supertest wrapper used by all suites fails the test if any response body contains `passwordHash`, `tokenVersion` or the regex `\$2[aby]\$`.
+
+## 7. Frontend tests (light, P1)
+
+| Component | Cases |
+|---|---|
+| `api-client` | Attaches the bearer token. Parses the error envelope into `ApiError`. Calls logout on 401. |
+| `CheckInOutCard` | Shows the check-in button when there's no session. Shows elapsed time and check-out when one is open. Disables the button while a request is in flight (prevents double submit). Shows the message on 409. |
+| `RequireRole` | Redirects a non-admin away from `/admin/*` |
+| `LoginForm` | Validation messages. Shows the generic error on 401. |
+
+## 8. Manual E2E checklist (before submission)
+
+1. Seed admin → log in as admin → create an employee.
+2. Log in as the employee in another browser → check in → reload (status persists) → check out → check in again.
+3. As admin: see the employee in "currently checked in" → force-close → the summary report shows two sessions.
+4. Deactivate the employee while they're checked in → their next action redirects to login, and their session is closed.
+5. As the employee, try an admin URL directly → redirected, and the API returns 403 (check in devtools).
+6. Phone-sized viewport: dashboard usable.
+
+## 9. Commands and coverage
+
+```bash
+npm test -w backend            # unit + integration
+npm run test:coverage -w backend
+npm test -w frontend
+```
+
+Coverage target (guidance, not a gate): **≥ 80 % lines** for `src/modules/**/**.service.ts` and `src/middleware/**`. Coverage of `server.ts` and scripts isn't measured.
+
+Every implementation task ends with running the relevant suites and reporting the actual output (CLAUDE.md).
+
+## 10. Not tested (and why)
+
+- Atlas-specific behaviour (network, TLS): covered by the manual run against Atlas.
+- Load or performance testing: out of scope. The index design is reviewed instead.
+- Visual regression: out of scope.

@@ -1,0 +1,263 @@
+# 03 — Database Design
+
+> **Status:** Draft v0.1. Related ADRs: [ADR-002](adr/ADR-002-single-users-collection.md), [ADR-003](adr/ADR-003-partial-unique-index-open-session.md), [ADR-006](adr/ADR-006-work-date-and-timezone.md), [ADR-007](adr/ADR-007-soft-deactivation.md).
+
+## 1. Overview
+
+MongoDB Atlas via Mongoose. There are **two collections**:
+
+| Collection | Purpose |
+|---|---|
+| `users` | Login identity **and** employee profile (admins and employees alike) |
+| `attendance_sessions` | One document per check-in → check-out interval |
+
+```mermaid
+erDiagram
+    USERS ||--o{ ATTENDANCE_SESSIONS : "records (employeeId)"
+    USERS ||--o{ ATTENDANCE_SESSIONS : "force-closes (closedBy)"
+    USERS ||--o{ USERS : "deactivates (deactivatedBy)"
+
+    USERS {
+        ObjectId _id PK
+        string employeeCode UK "uppercase, immutable"
+        string email UK "lowercase"
+        string passwordHash "select:false"
+        string fullName
+        string role "ADMIN | EMPLOYEE"
+        string status "ACTIVE | INACTIVE"
+        string department "optional"
+        string designation "optional"
+        string phone "optional"
+        date joinedOn "optional"
+        int tokenVersion "default 0"
+        date lastLoginAt "nullable"
+        date deactivatedAt "nullable"
+        ObjectId deactivatedBy FK "nullable"
+        date createdAt
+        date updatedAt
+    }
+
+    ATTENDANCE_SESSIONS {
+        ObjectId _id PK
+        ObjectId employeeId FK
+        string workDate "YYYY-MM-DD in APP_TIMEZONE"
+        date checkInAt "server UTC"
+        date checkOutAt "nullable, server UTC"
+        string status "OPEN | CLOSED"
+        int durationSeconds "nullable until closed"
+        string closeReason "EMPLOYEE | ADMIN | DEACTIVATION, nullable"
+        ObjectId closedBy FK "nullable"
+        date createdAt
+        date updatedAt
+    }
+```
+
+Referencing rather than embedding: sessions grow without bound and are queried independently (date-range reports across all employees), so they live in their own collection and reference `users._id`.
+
+## 2. `users` collection
+
+| Field | Type | Required | Rules |
+|---|---|:-:|---|
+| `_id` | ObjectId | ✅ | |
+| `employeeCode` | string | ✅ | trim, uppercase, `^[A-Z0-9-]{3,20}$`, **unique**, immutable (Mongoose `immutable: true` + not in update schema) |
+| `email` | string | ✅ | trim, lowercase, valid email, max 254, **unique** |
+| `passwordHash` | string | ✅ | bcrypt hash. `select: false`. Removed in `toJSON`/`toObject` transforms. |
+| `fullName` | string | ✅ | trim, 2–100 chars |
+| `role` | enum | ✅ | `ADMIN` \| `EMPLOYEE`, default `EMPLOYEE` |
+| `status` | enum | ✅ | `ACTIVE` \| `INACTIVE`, default `ACTIVE` |
+| `department` | string | | trim, max 100 |
+| `designation` | string | | trim, max 100 |
+| `phone` | string | | trim, max 20, `^[0-9+\-() ]+$` |
+| `joinedOn` | Date | | date only (stored at 00:00 UTC) |
+| `tokenVersion` | number | ✅ | default `0`. Incremented on password change/reset and deactivation. |
+| `lastLoginAt` | Date | | set on successful login |
+| `deactivatedAt` | Date | | set on deactivation, cleared on reactivation |
+| `deactivatedBy` | ObjectId → users | | admin who deactivated |
+| `createdAt` / `updatedAt` | Date | ✅ | Mongoose `timestamps: true` |
+
+Schema options: `strict: 'throw'` (unknown fields are a programmer error), `timestamps: true`, collection name `users`.
+
+## 3. `attendance_sessions` collection
+
+| Field | Type | Required | Rules |
+|---|---|:-:|---|
+| `_id` | ObjectId | ✅ | |
+| `employeeId` | ObjectId → users | ✅ | immutable |
+| `workDate` | string | ✅ | `YYYY-MM-DD`, derived from `checkInAt` in `APP_TIMEZONE` at insert. Immutable. |
+| `checkInAt` | Date | ✅ | server time. Immutable. |
+| `checkOutAt` | Date \| null | | set once on close |
+| `status` | enum | ✅ | `OPEN` \| `CLOSED` |
+| `durationSeconds` | number \| null | | computed at close: `floor((checkOutAt − checkInAt)/1000)` |
+| `closeReason` | enum \| null | | `EMPLOYEE` \| `ADMIN` \| `DEACTIVATION` |
+| `closedBy` | ObjectId \| null | | user who performed the close (self or admin) |
+| `createdAt` / `updatedAt` | Date | ✅ | |
+
+**Why store `workDate` as a string?** Grouping and range filters by "company calendar day" become exact, index-friendly equality/range comparisons (`"2026-03-01" ≤ workDate ≤ "2026-03-31"`), with no timezone math at query time. See ADR-006.
+
+**Why store `durationSeconds`?** Reports sum it directly. Its value is fixed at close time and never recomputed.
+
+### 3.1 Session state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> OPEN: check-in (server time)
+    OPEN --> CLOSED: check-out (closeReason = EMPLOYEE)
+    OPEN --> CLOSED: admin force-close (closeReason = ADMIN)
+    OPEN --> CLOSED: user deactivated (closeReason = DEACTIVATION)
+    CLOSED --> [*]
+    note right of CLOSED: Terminal. No reopen,\nno timestamp edits.
+```
+
+## 4. Indexes
+
+| Collection | Index | Options | Supports |
+|---|---|---|---|
+| users | `{ email: 1 }` | `unique`, name `uniq_email` | login lookup, duplicate prevention (BR-01) |
+| users | `{ employeeCode: 1 }` | `unique`, name `uniq_employee_code` | duplicate prevention, code search |
+| users | `{ status: 1, role: 1 }` | | last-active-admin check, status filter on employee list |
+| attendance_sessions | `{ employeeId: 1 }` | `unique`, `partialFilterExpression: { status: "OPEN" }`, name `uniq_open_session_per_employee` | **one open session per employee** (BR-06), current-status lookup, check-out lookup |
+| attendance_sessions | `{ employeeId: 1, workDate: -1, checkInAt: -1 }` | | own history and per-employee reports (equality → range/sort) |
+| attendance_sessions | `{ workDate: -1, checkInAt: -1 }` | | admin list and summary across all employees by date range |
+
+Notes:
+
+- Index names are explicit so the error handler can map `E11000` errors to precise codes (`uniq_email` → `DUPLICATE_EMAIL`, `uniq_employee_code` → `DUPLICATE_EMPLOYEE_CODE`, `uniq_open_session_per_employee` → `ALREADY_CHECKED_IN`).
+- `autoIndex` stays on in development/test. In production, indexes are built by `Model.syncIndexes()` in a startup step (fine at this scale). Tests call `await Model.init()` before running, so unique constraints exist when concurrency tests fire.
+- No text index: employee search uses a case-insensitive, **escaped**, anchored regex on `fullName`, `email` and `employeeCode`, which is adequate for hundreds of rows.
+
+## 5. Constraints: where each one is enforced
+
+| Constraint | DB level | Application level |
+|---|---|---|
+| Unique email | unique index | Zod normalisation + friendly 409 |
+| Unique employee code | unique index | Zod normalisation + friendly 409 |
+| One open session per employee | **partial unique index** | service maps E11000 → 409 |
+| Only one close of a session | atomic `findOneAndUpdate` with `status: OPEN` in the filter | 409 if no match |
+| Server-generated timestamps | — | strict Zod schemas reject timestamp fields; service is the only writer |
+| Employee code / checkInAt / workDate immutable | Mongoose `immutable: true` | not present in update schemas |
+| At least one active admin | — | service check before deactivate/demote (see §6.4) |
+| Enum values | Mongoose `enum` | Zod enums |
+| No hard deletes | — | no delete endpoints or service functions exist |
+
+## 6. Key operations
+
+### 6.1 Check-in (atomic by constraint)
+
+```ts
+const now = new Date();
+await AttendanceSession.create({
+  employeeId: actorId,
+  status: 'OPEN',
+  checkInAt: now,
+  workDate: toWorkDate(now, env.APP_TIMEZONE),
+});
+// E11000 on uniq_open_session_per_employee → AppError(ALREADY_CHECKED_IN)
+```
+
+**Deactivation race guard:** after a successful insert, the service re-reads the user's `status`. If the user was deactivated between `authenticate` and the insert, the new session is closed immediately (`closeReason: 'DEACTIVATION'`) and the request fails with `401`. This guarantees that an inactive user is never left with an open session (testing strategy §6.6).
+
+### 6.2 Check-out (atomic conditional update)
+
+```ts
+const now = new Date();
+const session = await AttendanceSession.findOneAndUpdate(
+  { employeeId: actorId, status: 'OPEN' },
+  [{ $set: {
+      status: 'CLOSED',
+      checkOutAt: now,
+      durationSeconds: { $floor: { $divide: [{ $subtract: [now, '$checkInAt'] }, 1000] } },
+      closeReason: 'EMPLOYEE',
+      closedBy: actorId,
+  } }],
+  { new: true },
+);
+// null → AppError(NO_OPEN_SESSION)
+```
+
+The aggregation-pipeline update computes the duration from the stored `checkInAt` in the same atomic step, so no read-modify-write race is possible.
+
+### 6.3 Deactivation
+
+1. Validate: target ≠ actor, and the target is not the last active admin.
+2. `users.updateOne({ _id, status: 'ACTIVE' }, { status: 'INACTIVE', deactivatedAt: now, deactivatedBy: actor, $inc: { tokenVersion: 1 } })`.
+3. Close any open session with the 6.2 pattern (`closeReason: 'DEACTIVATION'`, `closedBy: actor`).
+
+Steps 2–3 run inside a **transaction** when the deployment supports it (Atlas replica sets do, and so does `MongoMemoryReplSet` in tests). If a transaction is not possible, the order (deactivate first, then close) is still safe: once inactive, the user can't open a new session, and step 3 is idempotent, so a retry completes it.
+
+### 6.4 Last-admin guard
+
+```ts
+const activeAdmins = await User.countDocuments({ role: 'ADMIN', status: 'ACTIVE' });
+if (target.role === 'ADMIN' && activeAdmins <= 1) throw new AppError('LAST_ADMIN', …);
+```
+
+There is a small race window: two admins deactivating each other at the same moment. The self-modification ban already blocks the common case. This is accepted at the expected scale and noted as a known limitation.
+
+### 6.5 Summary report aggregation (sketch)
+
+```js
+[
+  { $match: { workDate: { $gte: from, $lte: to }, ...(employeeId && { employeeId }) } },
+  { $group: {
+      _id: { employeeId: '$employeeId', workDate: '$workDate' },
+      sessions: { $sum: 1 },
+      totalSeconds: { $sum: { $ifNull: ['$durationSeconds', 0] } },
+      firstCheckInAt: { $min: '$checkInAt' },
+      lastCheckOutAt: { $max: '$checkOutAt' },
+      hasOpenSession: { $max: { $eq: ['$status', 'OPEN'] } },
+  } },
+  { $lookup: { from: 'users', localField: '_id.employeeId', foreignField: '_id', as: 'employee',
+      pipeline: [{ $project: { employeeCode: 1, fullName: 1, department: 1, status: 1 } }] } },
+  { $unwind: '$employee' },
+  { $sort: { '_id.workDate': -1, 'employee.employeeCode': 1 } },
+  { $facet: { rows: [{ $skip: skip }, { $limit: limit }], total: [{ $count: 'n' }] } },
+]
+```
+
+Open sessions contribute 0 seconds and set `hasOpenSession: true`, so totals never include speculative time. The service also computes `exceedsMaxDuration` for open sessions older than `MAX_SESSION_HOURS`.
+
+## 7. Data lifecycle
+
+- **Create:** Users are created by an admin or by the seed script. Sessions are created only by check-in.
+- **Update:** User profile fields can be updated by an admin. A session can move only `OPEN → CLOSED`, once.
+- **Delete:** Never deleted (BR-05). Deactivated users keep all sessions, and they still appear in reports for past dates, with an `INACTIVE` badge.
+
+## 8. Example documents
+
+```json
+// users
+{
+  "_id": "665f1c…a1",
+  "employeeCode": "LT-0042",
+  "email": "asha.rao@lesstaxi.example",
+  "passwordHash": "$2b$12$…",
+  "fullName": "Asha Rao",
+  "role": "EMPLOYEE",
+  "status": "ACTIVE",
+  "department": "Operations",
+  "designation": "Dispatcher",
+  "tokenVersion": 0,
+  "lastLoginAt": "2026-03-02T03:31:10.120Z",
+  "createdAt": "2026-03-01T09:00:00.000Z",
+  "updatedAt": "2026-03-02T03:31:10.120Z"
+}
+
+// attendance_sessions
+{
+  "_id": "6660aa…f3",
+  "employeeId": "665f1c…a1",
+  "workDate": "2026-03-02",
+  "checkInAt": "2026-03-02T03:32:00.000Z",
+  "checkOutAt": "2026-03-02T07:30:15.000Z",
+  "status": "CLOSED",
+  "durationSeconds": 14295,
+  "closeReason": "EMPLOYEE",
+  "closedBy": "665f1c…a1",
+  "createdAt": "2026-03-02T03:32:00.000Z",
+  "updatedAt": "2026-03-02T07:30:15.000Z"
+}
+```
+
+## 9. Seeding
+
+`npm run seed:admin -w backend` reads `SEED_ADMIN_*` env vars and creates the first admin **only if no admin exists** (idempotent). It never prints the password. An optional `seed:demo` script (P2) creates sample employees and sessions for reviewers.

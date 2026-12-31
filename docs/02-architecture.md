@@ -1,0 +1,316 @@
+# 02 — Architecture
+
+> **Status:** Draft v0.1. Related ADRs: [ADR-001](adr/ADR-001-monorepo-two-apps.md), [ADR-005](adr/ADR-005-layering-without-generic-repositories.md).
+
+## 1. Goals that shape the architecture
+
+1. **Correctness of attendance data**: integrity rules live in the database where possible (see `03-database-design.md`).
+2. **Security by default**: the backend is the only authority, and the frontend is untrusted.
+3. **Small and readable**: no microservices, message queues, caching layers or DI containers.
+4. **Testable**: business logic sits in services that can be exercised through HTTP with an in-memory MongoDB.
+
+## 2. System context
+
+```mermaid
+flowchart LR
+    subgraph Client
+        B[Browser<br/>Employee / Admin]
+    end
+    subgraph Frontend["frontend/ (Next.js App Router)"]
+        UI[Pages & components]
+        APIC[API client<br/>fetch wrapper]
+    end
+    subgraph Backend["backend/ (Express + TypeScript)"]
+        R[Routes /api/v1]
+        MW[Middleware<br/>auth · RBAC · validation · rate limit]
+        C[Controllers]
+        S[Services]
+        M[Mongoose models]
+        EH[Central error handler]
+    end
+    DB[(MongoDB Atlas)]
+
+    B --> UI --> APIC -- "HTTPS JSON<br/>Authorization: Bearer" --> R
+    R --> MW --> C --> S --> M --> DB
+    C -. errors .-> EH
+    S -. AppError .-> EH
+```
+
+The frontend is a pure client of the REST API. It holds **no** business rules that matter for security.
+
+## 3. Repository layout
+
+```text
+/
+├── backend/                 Express API (own package.json, tsconfig)
+├── frontend/                Next.js app (own package.json, tsconfig)
+├── docs/                    This documentation + ADRs
+├── package.json             npm workspaces: convenience scripts only (dev, test, lint)
+├── README.md
+└── CLAUDE.md
+```
+
+Two independent apps share a repo through npm workspaces. They don't share a code package, because the cost (build wiring, tsconfig paths) isn't worth it for the few DTO types. The frontend keeps its own copy of the response types, and `04-api-specification.md` is the contract between them (ADR-001).
+
+## 4. Backend
+
+### 4.1 Layers and responsibilities
+
+| Layer | Responsibility | Must NOT |
+|---|---|---|
+| **Routes** (`*.routes.ts`) | Map HTTP method + path to middleware chain + controller | Contain logic |
+| **Middleware** | Authentication, role authorization, Zod validation, rate limiting, request id/logging | Query business data (except `authenticate` loading the current user) |
+| **Controllers** (`*.controller.ts`) | Read the validated input, call one service function, shape the HTTP response (status code, envelope) | Touch Mongoose, make authorization decisions about ownership |
+| **Services** (`*.service.ts`) | Business rules, orchestration, ownership enforcement, mapping DB errors to domain errors | Know about `req`/`res` |
+| **Models** (`*.model.ts`) | Mongoose schema, indexes, document types | Contain business workflow |
+| **Schemas** (`*.schemas.ts`) | Zod definitions for body/query/params, inferred TS input types | — |
+| **Mappers** (`*.mapper.ts`) | DB document → public DTO (whitelist fields, so `passwordHash` can never leak) | — |
+
+There is **no generic repository layer**. Services call Mongoose models directly, and complex queries such as the report aggregation sit in a dedicated function inside the module. Mongoose already is a data-access abstraction, and wrapping it again adds code without adding value at this size (ADR-005).
+
+### 4.2 Request lifecycle
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Cl as Client
+    participant App as Express app
+    participant Au as authenticate
+    participant Az as authorize(role)
+    participant V as validate(zod)
+    participant Co as Controller
+    participant Se as Service
+    participant DB as MongoDB
+    participant EH as errorHandler
+
+    Cl->>App: HTTP request
+    App->>App: helmet, cors, json(limit 10kb), requestId, logger
+    App->>Au: Bearer token
+    Au->>Au: verify JWT (HS256, exp)
+    Au->>DB: load user by sub (status, role, tokenVersion)
+    Au-->>App: req.auth = { userId, role }
+    App->>Az: role allowed?
+    App->>V: parse body/query/params (strict)
+    V-->>App: req.validated
+    App->>Co: handler
+    Co->>Se: service(input, actor)
+    Se->>DB: query / atomic update
+    DB-->>Se: result or error
+    Se-->>Co: DTO
+    Co-->>Cl: 2xx { data, meta? }
+    Note over Au,Se: Any thrown AppError / ZodError / Mongo error
+    Au--)EH: next(err)
+    Se--)EH: throw
+    EH-->>Cl: 4xx/5xx { error: { code, message, details? } }
+```
+
+### 4.3 Modules
+
+| Module | Contents |
+|---|---|
+| `auth` | login, me, change password; JWT issue/verify helpers |
+| `users` (exposed as `/employees`) | user model, admin CRUD, deactivate/reactivate, admin password reset |
+| `attendance` | session model, check-in/out, own history, admin list, force-close |
+| `reports` | summary aggregation, today overview |
+| `health` | liveness + DB ping |
+
+### 4.4 Backend folder structure
+
+```text
+backend/
+├── src/
+│   ├── app.ts                    builds the Express app (no listen), used by tests
+│   ├── server.ts                 connects DB, starts listening, graceful shutdown
+│   ├── config/
+│   │   └── env.ts                Zod-validated process.env → typed config (fails fast)
+│   ├── db/
+│   │   └── connect.ts            mongoose.connect + sanitizeFilter, strictQuery
+│   ├── lib/
+│   │   ├── errors.ts             AppError + error code catalogue
+│   │   ├── jwt.ts                sign/verify with fixed algorithm
+│   │   ├── password.ts           bcrypt hash/compare + dummy hash for timing
+│   │   ├── clock.ts              clock.now(): single source of server time (stubbable in tests)
+│   │   ├── time.ts               toWorkDate(date, tz), duration helpers
+│   │   ├── pagination.ts         page/limit → skip/limit + meta
+│   │   └── async-handler.ts      wraps async controllers (Express 5 makes this optional)
+│   ├── middleware/
+│   │   ├── authenticate.ts
+│   │   ├── authorize.ts
+│   │   ├── validate.ts
+│   │   ├── rate-limit.ts
+│   │   ├── request-context.ts    request id + structured log line
+│   │   ├── not-found.ts
+│   │   └── error-handler.ts
+│   ├── modules/
+│   │   ├── auth/        auth.routes.ts · auth.controller.ts · auth.service.ts · auth.schemas.ts
+│   │   ├── users/       user.model.ts · users.routes.ts · users.controller.ts · users.service.ts · users.schemas.ts · user.mapper.ts
+│   │   ├── attendance/  attendance.model.ts · attendance.routes.ts · attendance.controller.ts · attendance.service.ts · attendance.schemas.ts · attendance.mapper.ts
+│   │   ├── reports/     reports.routes.ts · reports.controller.ts · reports.service.ts · reports.schemas.ts
+│   │   └── health/      health.routes.ts
+│   ├── routes.ts                 mounts module routers under /api/v1
+│   └── types/express.d.ts        req.auth, req.validated typings
+├── scripts/
+│   └── seed-admin.ts             creates first admin from env (idempotent)
+├── tests/
+│   ├── setup.ts                  mongodb-memory-server lifecycle, index sync
+│   ├── helpers/                  factories, login helper
+│   ├── unit/
+│   └── integration/
+├── .env.example
+├── tsconfig.json                 strict: true
+└── package.json
+```
+
+### 4.5 Configuration (env)
+
+Validated at startup with Zod. The process exits with a clear message if anything is missing or malformed.
+
+| Variable | Example | Notes |
+|---|---|---|
+| `NODE_ENV` | `development` | `development` \| `test` \| `production` |
+| `PORT` | `4000` | |
+| `MONGODB_URI` | `mongodb+srv://…` | Atlas connection string |
+| `JWT_SECRET` | 64 random bytes (base64) | min 32 chars, checked at startup |
+| `JWT_EXPIRES_IN` | `8h` | One working shift |
+| `BCRYPT_COST` | `12` | 10–14 allowed. Tests use 4. |
+| `CORS_ORIGIN` | `http://localhost:3000` | Comma-separated allow-list |
+| `APP_TIMEZONE` | `Asia/Kolkata` | IANA name, validated with `Intl`. Default `Asia/Kolkata`. |
+| `MAX_SESSION_HOURS` | `16` | Report flag threshold |
+| `LOGIN_RATE_LIMIT_MAX` | `5` | Per window per IP+email |
+| `LOGIN_RATE_LIMIT_WINDOW_MIN` | `15` | |
+| `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_ADMIN_CODE` / `SEED_ADMIN_NAME` | | Used only by `seed-admin.ts` |
+
+Env files load with Node's built-in `--env-file` flag, so there is no `dotenv` dependency.
+
+### 4.6 Error handling
+
+- One `AppError(code, httpStatus, message, details?)` class and a fixed catalogue of codes (see `04-api-specification.md` §2.4).
+- Services throw `AppError`. They never build HTTP responses.
+- The central `errorHandler` maps:
+  - `AppError` → its status/code
+  - `ZodError` → `400 VALIDATION_ERROR` with `details: [{ path, message }]`
+  - Mongo duplicate key `E11000` → the matching `409` code (by index name), with a fallback `409 CONFLICT`
+  - JWT errors → `401 UNAUTHENTICATED`
+  - Malformed JSON → `400 INVALID_JSON`
+  - anything else → `500 INTERNAL_ERROR`, with a generic message to the client and the full error logged with the request id
+- Stack traces are never sent to clients in any environment.
+
+### 4.7 Logging
+
+A small in-house middleware writes one JSON line per request (`requestId`, method, path, status, ms, userId if known) to stdout. It never logs bodies, `Authorization` headers or passwords. There's no logging library, because the needs are small. `pino` would be the first upgrade if needed.
+
+## 5. Frontend
+
+### 5.1 Approach
+
+- Next.js App Router with TypeScript `strict`. **Client components** fetch from the Express API. Next.js server actions and route handlers are not used for business logic (one backend, one source of truth).
+- The access token is held in memory and mirrored to `sessionStorage`, so it survives a reload but not closing the tab. It's sent as `Authorization: Bearer` (ADR-004).
+- An `AuthProvider` context exposes `user`, `login`, `logout`. A `<RequireRole>` wrapper redirects for UX only.
+- Styling: Tailwind CSS (ships with `create-next-app`, no component library).
+- Data fetching: a typed `apiClient` (`fetch` wrapper that adds the token, parses the envelope, throws a typed `ApiError`, and calls `logout()` on 401). There's no React Query or SWR, because the screens are few and simple.
+
+### 5.2 Routes
+
+```mermaid
+flowchart TD
+    L["/login"] -->|EMPLOYEE| D["/dashboard"]
+    L -->|ADMIN| AD["/admin"]
+    D --> H["/attendance"]
+    D --> P["/account/password"]
+    AD --> E["/admin/employees"]
+    E --> EN["/admin/employees/new"]
+    E --> ED["/admin/employees/[id]"]
+    AD --> AA["/admin/attendance"]
+    AD --> AR["/admin/reports"]
+    AD --> D
+```
+
+Admins can also use `/dashboard` and `/attendance` for their own attendance.
+
+### 5.3 Frontend folder structure
+
+```text
+frontend/src/
+├── app/
+│   ├── login/page.tsx
+│   ├── (app)/layout.tsx              authenticated shell (nav, RequireAuth)
+│   ├── (app)/dashboard/page.tsx
+│   ├── (app)/attendance/page.tsx
+│   ├── (app)/account/password/page.tsx
+│   └── (app)/admin/…                 RequireRole("ADMIN")
+├── components/                       Button, Table, Pagination, DateRangePicker, StatusBadge…
+├── features/
+│   ├── auth/                         AuthProvider, useAuth, login form
+│   ├── attendance/                   CheckInOutCard, SessionsTable, hooks
+│   ├── employees/                    EmployeeForm, EmployeesTable
+│   └── reports/                      SummaryTable
+└── lib/
+    ├── api-client.ts
+    ├── types.ts                      DTO types mirroring 04-api-specification.md
+    └── format.ts                     duration & date formatting (display in APP_TIMEZONE)
+```
+
+## 6. Key flow: check-in
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as Employee (browser)
+    participant API as POST /attendance/check-in
+    participant S as attendance.service
+    participant DB as attendance_sessions
+
+    U->>API: Bearer token, empty body {}
+    API->>S: checkIn(actor.userId)
+    S->>S: now = new Date(), workDate = toWorkDate(now, APP_TIMEZONE)
+    S->>DB: insertOne({ employeeId, status: OPEN, checkInAt: now, workDate })
+    alt no open session exists
+        DB-->>S: inserted
+        S-->>API: SessionDTO
+        API-->>U: 201 { data: session }
+    else partial unique index violation (E11000)
+        DB-->>S: duplicate key
+        S->>DB: findOne({ employeeId, status: OPEN })
+        S-->>API: AppError ALREADY_CHECKED_IN (details: open session)
+        API-->>U: 409
+    end
+```
+
+The service does **not** "check first, then insert". The insert is the check. That makes concurrent requests safe without transactions (ADR-003).
+
+## 7. Dependencies and justification
+
+### Backend runtime
+
+| Package | Why |
+|---|---|
+| `express` (v5) | Required stack. v5 forwards rejected promises to the error handler natively. |
+| `mongoose` | Required stack: schemas, indexes, validation |
+| `zod` | Required: request and env validation |
+| `bcrypt` | Required: password hashing. `bcryptjs` is the fallback if native build fails on Windows, with the same API. |
+| `jsonwebtoken` | Required: JWT signing/verification |
+| `helmet` | Secure HTTP headers in one line |
+| `cors` | Origin allow-list for the separate frontend origin |
+| `express-rate-limit` | Brute-force protection on auth endpoints (CLAUDE.md security requirement) |
+
+### Backend dev
+
+`typescript`, `tsx` (run TS in dev), `vitest`, `supertest`, `mongodb-memory-server`, `@types/*` (`@types/node` pinned to the Node 22 line to match the runtime), `eslint` + `@eslint/js` + `typescript-eslint` (type-aware rules, e.g. `no-floating-promises`), `eslint-config-prettier` (turns off ESLint rules that conflict with Prettier), `globals` (Node globals for the flat config), and `prettier` (at the repo root, shared by both apps).
+
+Module system: the backend is an ES module package (`"type": "module"`, `module`/`moduleResolution: NodeNext`). `tsconfig.json` type-checks `src`, `tests` and `scripts` without emitting. `tsconfig.build.json` compiles `src` to `dist`.
+
+### Frontend
+
+`next`, `react`, `react-dom`, `tailwindcss` (scaffolded defaults). Dev: `vitest` + `@testing-library/react` + `jsdom` for a few component tests. No other runtime dependencies are planned.
+
+Any addition beyond these lists needs a one-line justification in the PR / task report.
+
+## 8. Deployment (optional, A-12)
+
+```mermaid
+flowchart LR
+    FE[Next.js<br/>Vercel or local :3000] -->|HTTPS| BE[Express<br/>Render/Railway or local :4000]
+    BE --> AT[(MongoDB Atlas)]
+```
+
+The in-memory rate-limit store assumes a **single backend instance**. Running several instances would need a shared store (e.g. Redis). That limitation is documented and accepted.

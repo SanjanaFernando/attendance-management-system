@@ -1,0 +1,150 @@
+# 05 — Security Design
+
+> **Status:** Draft v0.1. Related ADR: [ADR-004](adr/ADR-004-jwt-bearer-with-token-version.md).
+
+## 1. Principles
+
+1. **The backend is the only authority.** Frontend role checks are UX only.
+2. **Deny by default.** Every router is mounted behind `authenticate`, except `/health` and `/auth/login`. Admin routers add `authorize('ADMIN')` at router level, not per handler, so they can't be forgotten.
+3. **Identity comes from the token, never from the request body.** Self-service endpoints take no user ID.
+4. **Validate everything at the edge** with strict Zod schemas. Map DB documents to whitelisted DTOs on the way out.
+5. **Secrets only in env.** `.env` is git-ignored and `.env.example` documents the keys with dummy values.
+
+## 2. Authentication
+
+### 2.1 Login flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as Browser
+    participant RL as Rate limiter
+    participant API as POST /auth/login
+    participant S as auth.service
+    participant DB as users
+
+    U->>RL: { email, password }
+    alt over limit
+        RL-->>U: 429 RATE_LIMITED (Retry-After)
+    end
+    RL->>API: pass
+    API->>API: Zod validate (email normalised, password ≤ 72 bytes)
+    API->>S: login(email, password)
+    S->>DB: findOne({ email }).select('+passwordHash')
+    alt user not found
+        S->>S: bcrypt.compare(password, DUMMY_HASH)  (equalise timing)
+        S-->>U: 401 INVALID_CREDENTIALS
+    else found
+        S->>S: bcrypt.compare(password, passwordHash)
+        alt mismatch OR status = INACTIVE
+            S-->>U: 401 INVALID_CREDENTIALS (same message)
+        else ok
+            S->>DB: set lastLoginAt
+            S->>S: sign JWT { sub, role, tv } HS256, exp 8h
+            S-->>U: 200 { accessToken, expiresIn, user: UserDTO }
+        end
+    end
+```
+
+### 2.2 Authenticated request flow
+
+```mermaid
+flowchart TD
+    A[Request] --> B{Authorization: Bearer?}
+    B -- no --> X1[401 UNAUTHENTICATED]
+    B -- yes --> C{jwt.verify<br/>algorithms: HS256<br/>exp valid?}
+    C -- no --> X1
+    C -- yes --> D[Load user by sub<br/>status, role, tokenVersion]
+    D --> E{exists AND ACTIVE<br/>AND tokenVersion == tv?}
+    E -- no --> X1
+    E -- yes --> F[req.auth = userId, role from DB]
+    F --> G{Route requires ADMIN?}
+    G -- yes, role != ADMIN --> X2[403 FORBIDDEN]
+    G -- no / ok --> H[Validate input → controller → service]
+    H --> I{Service ownership rule<br/>e.g. filter by req.auth.userId}
+    I --> J[2xx]
+```
+
+### 2.3 Token design
+
+| Aspect | Decision |
+|---|---|
+| Type | JWT access token only. No refresh token (out of scope). |
+| Algorithm | HS256 with `JWT_SECRET` (≥ 32 chars, checked at startup). `algorithms: ['HS256']` is passed explicitly to `verify`, which rules out `none` and algorithm confusion. |
+| Claims | `sub` (user id), `role` (informational only), `tv` (tokenVersion), `iat`, `exp`. No PII. |
+| Lifetime | 8 h (`JWT_EXPIRES_IN`). The user logs in again after expiry. |
+| Revocation | A per-request DB lookup checks `status` and `tokenVersion`. Incrementing `tokenVersion` (password change, admin reset, deactivation) revokes all outstanding tokens immediately. |
+| Role source | **The DB**, re-read on every request, so demotions take effect immediately. The `role` claim is used only by the frontend for initial routing. |
+| Transport | `Authorization: Bearer` header. Because there's no cookie, CSRF does not apply. |
+| Client storage | In memory plus `sessionStorage` (cleared when the tab closes). This leaves XSS exposure, mitigated in §4. ADR-004 covers the trade-off against httpOnly cookies. |
+| Logout | Client-side: the token is discarded. Because tokens are short-lived and revocable through `tokenVersion`, a server logout endpoint isn't needed for the MVP. |
+
+The per-request lookup costs one indexed `_id` read. That's acceptable at this scale, and it is what makes deactivation and role changes immediate.
+
+### 2.4 Password handling
+
+- bcrypt with cost `BCRYPT_COST` (default 12 in production, 4 in tests).
+- Policy: 8–72 **bytes**, at least one letter and one digit. Inputs over 72 bytes are rejected, never truncated.
+- `passwordHash` has `select: false`. DTO mappers whitelist fields, and `toJSON` transforms delete `passwordHash`/`tokenVersion` as a second line of defence. A test asserts that no response body contains `passwordHash` or `$2b$`.
+- Passwords are never logged and never echoed back in errors.
+- A dummy hash is compared when the user doesn't exist, which prevents user enumeration by timing.
+
+## 3. Authorization model
+
+**RBAC (two roles) plus ownership scoping.**
+
+| Rule | Mechanism |
+|---|---|
+| Admin-only routers | `router.use(authenticate, authorize('ADMIN'))` on `/employees`, `/reports`, and admin routes in `/attendance` |
+| Employees only touch their own attendance | Self routes never read an ID from the client. Services filter by `req.auth.userId`. |
+| Employees cannot escalate | `PATCH /employees/:id` is admin-only. There is no self-update of `role`/`status`. Strict schemas reject extra keys (mass assignment). |
+| Admin safety rails | No self-deactivation or self-demotion. Last-admin guard. |
+| Inactive users | Blocked at `authenticate`, before any handler runs. |
+
+## 4. Threat model and mitigations
+
+Organised by the OWASP API Security Top 10 (2023), plus a few web-specific items.
+
+| # | Threat | Where it could happen | Mitigation |
+|---|---|---|---|
+| T1 | **Broken object-level authorization** (API1) | An employee reads or edits another user's sessions by changing an ID | Self endpoints have no ID parameter. Admin endpoints require ADMIN. Integration tests cover each endpoint × role. |
+| T2 | **Broken authentication** (API2) | Brute force, credential stuffing, weak tokens | Rate limiting per IP+email and per IP, bcrypt, generic error messages, short-lived HS256 tokens with a strong secret, revocation through `tokenVersion` |
+| T3 | **Excessive data exposure** (API3) | `passwordHash` / `tokenVersion` leaking through `res.json(doc)` | Whitelisting DTO mappers, `select: false`, `toJSON` transform, regression test |
+| T4 | **Unrestricted resource consumption** (API4) | Huge pages, huge date ranges, large bodies, bcrypt CPU exhaustion | `limit ≤ 100`, range ≤ 366 days, `express.json({ limit: '10kb' })`, password ≤ 72 bytes, rate limits on bcrypt endpoints |
+| T5 | **Broken function-level authorization** (API5) | Employee calls admin endpoints | Router-level `authorize('ADMIN')`. Role check happens before validation. Table-driven permission tests. |
+| T6 | **Mass assignment** (API3/6) | `role: "ADMIN"` or `status` smuggled into a body | Zod `.strict()` schemas. Explicit field picking in services. Mongoose `strict: 'throw'`. |
+| T7 | **NoSQL injection** | `{ "email": { "$ne": null } }` in a body or query | Zod forces primitive types. `mongoose.set('sanitizeFilter', true)`. Search strings are regex-escaped. |
+| T8 | **Attendance tampering** | Client supplies a fake check-in time | Server-only timestamps. Strict empty-body schemas. Immutable fields. No edit endpoint. |
+| T9 | **Race conditions** | Double check-in creating two open sessions | Partial unique index plus an atomic conditional update for check-out (ADR-003). Concurrency tests. |
+| T10 | **User enumeration** | Different errors or timings for unknown email vs wrong password vs inactive | One `INVALID_CREDENTIALS` response and a dummy-hash comparison |
+| T11 | **Stale privileges** | Deactivated or demoted user keeps using an old token | Per-request user lookup (status, role, tokenVersion) |
+| T12 | **JWT attacks** | `alg: none`, algorithm confusion, weak secret | Fixed algorithm list, secret length validated at startup, `exp` required |
+| T13 | **XSS** (frontend) | Token theft from `sessionStorage` | React auto-escaping, no `dangerouslySetInnerHTML`, CSP through Next.js headers (`default-src 'self'; connect-src <api>`), no third-party scripts |
+| T14 | **CSRF** | — | Not applicable: no cookies are used for auth. Revisit if ADR-004 switches to cookies. |
+| T15 | **CORS misconfiguration** | Any origin can call the API with credentials | `cors({ origin: allowList })` from `CORS_ORIGIN`. No wildcard. `credentials: false`. |
+| T16 | **Security misconfiguration** (API8) | Verbose errors, missing headers, `X-Powered-By` | `helmet()`, `app.disable('x-powered-by')`, generic 500s, no stack traces, env validated at startup |
+| T17 | **Secrets exposure** | Committing `.env` or logging the secret or tokens | `.gitignore`, `.env.example` only, a logger that never prints headers or bodies |
+| T18 | **Vulnerable dependencies** | Known CVEs | Minimal dependency list (see architecture §7), `npm audit` before submission, lockfiles committed |
+| T19 | **Clickjacking** | Frontend embedded in an iframe | `X-Frame-Options: DENY` / `frame-ancestors 'none'` |
+| T20 | **Admin lock-out** | Last admin deactivated or demoted | Last-admin guard plus the self-modification ban |
+
+## 5. Known limitations (accepted for scope)
+
+- The in-memory rate limiter is per process and resets on restart. A Redis store would be needed for multiple instances.
+- Tokens are not bound to a device. There are no refresh tokens and no "log out everywhere" button (a password change does achieve it).
+- No MFA, no account lockout. Rate limiting is the brute-force control.
+- The last-admin check has a theoretical race between two simultaneous admin operations (see database design §6.4).
+- `sessionStorage` tokens can be read by injected script. That risk is accepted given CSP and React escaping (ADR-004).
+
+## 6. Security checklist (verify before submission)
+
+- [ ] `.env` is git-ignored. `.env.example` has no real values.
+- [ ] Startup fails with a missing/short `JWT_SECRET` or invalid `MONGODB_URI`.
+- [ ] Every non-public route is covered by a 401 test (no token) and, if admin-only, a 403 test (employee token).
+- [ ] A test asserts that no response contains `passwordHash`.
+- [ ] A test asserts that the login error is identical for unknown email / wrong password / inactive user.
+- [ ] A test asserts that the login rate limit returns 429.
+- [ ] A concurrency test asserts exactly one open session.
+- [ ] A test asserts that a deactivated user's existing token gets 401.
+- [ ] `npm audit --omit=dev` reports no high or critical issues.
+- [ ] `helmet` headers are present (checked in one integration test).

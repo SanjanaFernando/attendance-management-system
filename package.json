@@ -1,0 +1,22 @@
+{
+  "name": "lesstaxi-hr-attendance",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LessTaxi HR & Attendance Management System",
+  "workspaces": [
+    "backend"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  }
+}
