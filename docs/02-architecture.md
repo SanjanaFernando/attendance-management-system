@@ -135,7 +135,7 @@ backend/
 │   │   ├── jwt.ts                sign/verify with fixed algorithm
 │   │   ├── password.ts           bcrypt hash/verify (dummy hash for login timing added in T07)
 │   │   ├── clock.ts              clock.now(): single source of server time (stubbable in tests)
-│   │   ├── time.ts               toWorkDate(date, tz), duration helpers
+│   │   ├── time.ts               toWorkDate(instant, tz) via Intl, durationSeconds(from, to)
 │   │   ├── validation.ts         shared Zod schemas (objectId, idParams, emptyBody, email, employeeCode, fullName, password policy)
 │   │   ├── pagination.ts         page/limit query shape → skip/limit + meta
 │   │   ├── regex.ts              escapeRegex for user-supplied search terms
@@ -151,7 +151,7 @@ backend/
 │   ├── modules/
 │   │   ├── auth/        auth.routes.ts · auth.controller.ts · auth.service.ts · auth.schemas.ts
 │   │   ├── users/       user.model.ts · user.mapper.ts · seed-admin.ts · users.routes.ts · users.controller.ts · users.service.ts · users.schemas.ts
-│   │   ├── attendance/  attendance.model.ts · attendance.routes.ts · attendance.controller.ts · attendance.service.ts · attendance.schemas.ts · attendance.mapper.ts
+│   │   ├── attendance/  attendance.model.ts · attendance.mapper.ts · attendance.routes.ts · attendance.controller.ts · attendance.service.ts · attendance.schemas.ts
 │   │   ├── reports/     reports.routes.ts · reports.controller.ts · reports.service.ts · reports.schemas.ts
 │   │   └── health/      health.routes.ts
 │   ├── routes.ts                 mounts module routers under /api/v1

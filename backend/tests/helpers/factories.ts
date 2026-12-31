@@ -1,4 +1,11 @@
+import type { Types } from 'mongoose';
 import { hashPassword } from '../../src/lib/password.js';
+import { durationSeconds, toWorkDate } from '../../src/lib/time.js';
+import {
+  AttendanceSession,
+  type AttendanceSessionDocument,
+  type CloseReason,
+} from '../../src/modules/attendance/attendance.model.js';
 import {
   type Role,
   User,
@@ -54,4 +61,51 @@ export async function createUser(overrides: UserOverrides = {}): Promise<Created
 
 export function createAdmin(overrides: UserOverrides = {}): Promise<CreatedUser> {
   return createUser({ role: 'ADMIN', ...overrides });
+}
+
+/** Matches APP_TIMEZONE's default and testConfig(), so factory work dates agree with the API's. */
+export const TEST_TIMEZONE = 'Asia/Kolkata';
+
+export interface SessionOverrides {
+  employeeId: Types.ObjectId;
+  status?: 'OPEN' | 'CLOSED';
+  checkInAt?: Date;
+  /** CLOSED only. Defaults to one hour after checkInAt. */
+  checkOutAt?: Date;
+  closeReason?: CloseReason;
+  closedBy?: Types.ObjectId;
+  timeZone?: string;
+}
+
+/**
+ * Inserts a session directly through the model, so tests can create historical data that the API
+ * itself never allows (past timestamps). workDate and durationSeconds are derived exactly as the
+ * service does, so the model's consistency rules accept the document.
+ */
+export async function createSession(
+  overrides: SessionOverrides,
+): Promise<AttendanceSessionDocument> {
+  const {
+    employeeId,
+    status = 'CLOSED',
+    checkInAt = new Date(),
+    timeZone = TEST_TIMEZONE,
+  } = overrides;
+  const workDate = toWorkDate(checkInAt, timeZone);
+
+  if (status === 'OPEN') {
+    return AttendanceSession.create({ employeeId, status, checkInAt, workDate });
+  }
+
+  const checkOutAt = overrides.checkOutAt ?? new Date(checkInAt.getTime() + 60 * 60 * 1000);
+  return AttendanceSession.create({
+    employeeId,
+    status,
+    checkInAt,
+    workDate,
+    checkOutAt,
+    durationSeconds: durationSeconds(checkInAt, checkOutAt),
+    closeReason: overrides.closeReason ?? 'EMPLOYEE',
+    closedBy: overrides.closedBy ?? employeeId,
+  });
 }

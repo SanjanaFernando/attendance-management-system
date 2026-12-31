@@ -1,8 +1,8 @@
 import mongoose from 'mongoose';
 
 // Registers every model. Import this module before calling ensureIndexes().
-// Add new models here (e.g. attendance in T09).
 import '../modules/users/user.model.js';
+import '../modules/attendance/attendance.model.js';
 
 /**
  * Creates any missing indexes for all registered models and waits for them.

@@ -92,6 +92,13 @@ Schema options: `strict: 'throw'` (unknown fields are a programmer error), `time
 | `closedBy` | ObjectId \| null | | user who performed the close (self or admin) |
 | `createdAt` / `updatedAt` | Date | ✅ | |
 
+**Consistency rules** (Mongoose `pre('validate')` hook, applied on create and save):
+- `OPEN`: `checkOutAt`, `durationSeconds`, `closeReason` and `closedBy` must all be empty.
+- `CLOSED`: `checkOutAt` is required and must not be before `checkInAt`, `durationSeconds` must equal the whole seconds between them, and `closeReason` is required.
+- The atomic check-out update (§6.2) sets all of these together in a single pipeline update, so the rule also holds for sessions closed that way.
+
+Schema options: `strict: 'throw'`, `timestamps: true`, collection `attendance_sessions`. `employeeId`, `workDate` and `checkInAt` are immutable. `closedBy` is internal and not part of the session DTO.
+
 **Why store `workDate` as a string?** Grouping and range filters by "company calendar day" become exact, index-friendly equality/range comparisons (`"2026-03-01" ≤ workDate ≤ "2026-03-31"`), with no timezone math at query time. See ADR-006.
 
 **Why store `durationSeconds`?** Reports sum it directly. Its value is fixed at close time and never recomputed.
@@ -116,8 +123,10 @@ stateDiagram-v2
 | users | `{ employeeCode: 1 }` | `unique`, name `uniq_employee_code` | duplicate prevention, code search |
 | users | `{ status: 1, role: 1 }` | | last-active-admin check, status filter on employee list |
 | attendance_sessions | `{ employeeId: 1 }` | `unique`, `partialFilterExpression: { status: "OPEN" }`, name `uniq_open_session_per_employee` | **one open session per employee** (BR-06), current-status lookup, check-out lookup |
-| attendance_sessions | `{ employeeId: 1, workDate: -1, checkInAt: -1 }` | | own history and per-employee reports (equality → range/sort) |
-| attendance_sessions | `{ workDate: -1, checkInAt: -1 }` | | admin list and summary across all employees by date range |
+| attendance_sessions | `{ employeeId: 1, workDate: -1, checkInAt: -1 }` | name `employee_workdate_checkin` | own history and per-employee reports (equality → range/sort) |
+| attendance_sessions | `{ workDate: -1, checkInAt: -1 }` | name `workdate_checkin` | admin list and summary across all employees by date range |
+
+Tests run `explain()` on the history and admin date-range queries and assert that the planner picks these two indexes (`tests/integration/attendance/attendance.model.test.ts`).
 
 Notes:
 
