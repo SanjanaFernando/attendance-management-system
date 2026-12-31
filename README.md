@@ -12,7 +12,9 @@ An internal tool where employees check in and out of work and administrators man
 - attendance: check-in, check-out, current status, own history (`/attendance/me`) and the admin list (`/attendance`)
 - the admin summary report: `GET /reports/attendance-summary`
 
-It also has a `seed:admin` script. The frontend comes next (T15). Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
+It also has a `seed:admin` script.
+
+**Frontend scaffold (T15).** A Next.js 16 app with sign-in, session restore and a signed-in shell with role-based navigation. The employee dashboard and admin pages come next (T16–T18). Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
 
 ## Development setup
 
@@ -21,20 +23,33 @@ Prerequisites: Node.js 22 LTS or later, npm 10 or later.
 ```bash
 npm install                      # installs all workspaces
 cp backend/.env.example backend/.env   # then fill in real values
+npm run seed:admin -w backend    # once: creates the first admin
 ```
+
+To run the app, start both in separate terminals and open http://localhost:3000:
+
+```bash
+npm run dev -w backend           # API on http://localhost:4000
+npm run dev -w frontend          # web app on http://localhost:3000
+```
+
+The frontend calls `http://localhost:4000/api/v1` by default. Override it in `frontend/.env.local` (see `frontend/.env.example`). The API only accepts browser calls from origins listed in `CORS_ORIGIN` (default `http://localhost:3000`).
 
 | Command (from repo root) | Purpose |
 |---|---|
 | `npm run dev -w backend` | Run the API with auto-reload (reads `backend/.env`) |
+| `npm run dev -w frontend` | Run the web app with hot reload |
 | `npm run seed:admin -w backend` | Create the first admin from `SEED_ADMIN_*` in `backend/.env` (does nothing if an active admin exists) |
-| `npm run build` | Compile all workspaces (`backend/dist`) |
+| `npm run build` | Build all workspaces (`backend/dist`, `frontend/.next`) |
 | `npm start -w backend` | Run the compiled API (reads `backend/.env` if present) |
-| `npm test` | Run all test suites. No Atlas or `.env` needed: tests use an in-memory MongoDB. The first run downloads a `mongod` binary (~100 MB, cached afterwards). |
-| `npm run typecheck` | Type-check source, tests and scripts |
-| `npm run lint` | ESLint (type-aware) |
+| `npm test` | Run all test suites (backend and frontend). No Atlas or `.env` needed: backend tests use an in-memory MongoDB. The first run downloads a `mongod` binary (~100 MB, cached afterwards). |
+| `npm run typecheck` | Type-check both apps (the frontend generates Next route types first) |
+| `npm run lint` | ESLint (backend: type-aware; frontend: `eslint-config-next`) |
 | `npm run format` / `npm run format:check` | Prettier write / check |
 
-Conventions: the backend is an ES module package (`"type": "module"`, TypeScript `NodeNext`), so relative imports use the `.js` extension (`import { x } from './x.js'`).
+Conventions:
+- **Backend:** an ES module package (`"type": "module"`, TypeScript `NodeNext`), so relative imports use the `.js` extension (`import { x } from './x.js'`).
+- **Frontend:** imports `@/…` from `frontend/src`.
 
 ## Documentation
 

@@ -215,8 +215,14 @@ A small in-house middleware writes one JSON line per request (`requestId`, metho
 ### 5.1 Approach
 
 - Next.js App Router with TypeScript `strict`. **Client components** fetch from the Express API. Next.js server actions and route handlers are not used for business logic (one backend, one source of truth).
+- Next.js **16.5** with React 19.3 and `cacheComponents` + `partialPrefetching` on (the `create-next-app` defaults). Every route is prerendered as a static shell, and data is fetched in the browser after hydration. Two rules follow from prerendering:
+  - Browser-only state (`sessionStorage`) is read **only in effects**, never during render.
+  - `useSearchParams()` / `usePathname()` would need a `<Suspense>` boundary, so the login page and the shell read `window.location` in handlers and effects instead.
 - The access token is held in memory and mirrored to `sessionStorage`, so it survives a reload but not closing the tab. It's sent as `Authorization: Bearer` (ADR-004).
-- An `AuthProvider` context exposes `user`, `login`, `logout`. A `<RequireRole>` wrapper redirects for UX only.
+- **The session is an external store**, not React state. `AuthStore` (`features/auth/auth-store.ts`) holds the token, `status` (`loading | authenticated | anonymous | unreachable`) and the user, and owns the API client. React reads it with `useSyncExternalStore`, whose server snapshot is always `loading`, so prerendered HTML and the first client render agree. `AuthProvider` creates one store per app and calls `restore()` after mount, which confirms a saved token with `/auth/me`. `useAuth()` exposes `status`, `user`, `api`, `login`, `logout` and `retry`. The store takes injected storage and `fetch`, so its logic is unit-tested without React.
+- Any 401 on a request that carried a token ends the session, whether the token expired, was revoked or the user was deactivated. A failed login does not.
+- If the API is down while restoring, the token is kept and the shell offers **Retry** instead of logging the user out.
+- `<AppShell>` (layout of the `(app)` route group) redirects anonymous users to `/login?next=…`. `next` is validated against open redirects (`lib/navigation.ts`). Role-based page guards (`<RequireRole>`) are added in T19. Until then they are UX only, since the API enforces access.
 - Styling: Tailwind CSS (ships with `create-next-app`, no component library).
 - Data fetching: a typed `apiClient` (`fetch` wrapper that adds the token, parses the envelope, throws a typed `ApiError`, and calls `logout()` on 401). There's no React Query or SWR, because the screens are few and simple.
 
@@ -251,14 +257,17 @@ frontend/src/
 │   └── (app)/admin/…                 RequireRole("ADMIN")
 ├── components/                       Button, Table, Pagination, DateRangePicker, StatusBadge…
 ├── features/
-│   ├── auth/                         AuthProvider, useAuth, login form
+│   ├── auth/                         AuthStore, AuthProvider/useAuth, AppShell, LoginForm
 │   ├── attendance/                   CheckInOutCard, SessionsTable, hooks
 │   ├── employees/                    EmployeeForm, EmployeesTable
 │   └── reports/                      SummaryTable
 └── lib/
-    ├── api-client.ts
+    ├── api-client.ts                 typed fetch wrapper → ApiError (incl. NETWORK_ERROR / BAD_RESPONSE)
     ├── types.ts                      DTO types mirroring 04-api-specification.md
-    └── format.ts                     duration & date formatting (display in APP_TIMEZONE)
+    ├── token-storage.ts              guarded sessionStorage access (injectable for tests)
+    ├── navigation.ts                 homeFor(role), safeNextPath (open-redirect guard)
+    ├── config.ts                     NEXT_PUBLIC_API_URL
+    └── format.ts                     duration & date formatting (T16)
 ```
 
 ## 6. Key flow: check-in
@@ -312,7 +321,9 @@ Module system: the backend is an ES module package (`"type": "module"`, `module`
 
 ### Frontend
 
-`next`, `react`, `react-dom`, `tailwindcss` (scaffolded defaults). Dev: `vitest` + `@testing-library/react` + `jsdom` for a few component tests. No other runtime dependencies are planned.
+`next`, `react`, `react-dom`, `tailwindcss` + `@tailwindcss/turbopack` (scaffolded defaults, Tailwind v4). Dev: `vitest` for unit tests (API client, auth store, navigation helpers). `@testing-library/react` + `jsdom` are added with the component tests (T25). No other runtime dependencies are planned.
+
+The repo-root `package.json` sets `"overrides": { "eslint": "^10.17.0" }`. Several plugins in `eslint-config-next` declare peer ranges that stop at ESLint 9, which made npm hoist ESLint 9 next to the workspaces' ESLint 10. The override keeps one ESLint 10 for both apps.
 
 Any addition beyond these lists needs a one-line justification in the PR / task report.
 
