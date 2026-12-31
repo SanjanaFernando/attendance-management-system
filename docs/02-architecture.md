@@ -124,15 +124,17 @@ backend/
 │   ├── config/
 │   │   └── env.ts                Zod-validated process.env → typed config (fails fast)
 │   ├── db/
-│   │   └── connect.ts            mongoose.connect (strictQuery, autoIndex off in production), pingDatabase
+│   │   ├── connect.ts            mongoose.connect (strictQuery, autoIndex off), pingDatabase
+│   │   ├── models.ts             registers all models + ensureIndexes() (awaited at startup)
+│   │   └── errors.ts             duplicate-key detection, index name → error code map
 │   ├── lib/
 │   │   ├── logger.ts             one-line JSON logger (stdout/stderr)
 │   │   ├── errors.ts             AppError + error code catalogue
 │   │   ├── jwt.ts                sign/verify with fixed algorithm
-│   │   ├── password.ts           bcrypt hash/compare + dummy hash for timing
+│   │   ├── password.ts           bcrypt hash/verify (dummy hash for login timing added in T07)
 │   │   ├── clock.ts              clock.now(): single source of server time (stubbable in tests)
 │   │   ├── time.ts               toWorkDate(date, tz), duration helpers
-│   │   ├── validation.ts         shared Zod schemas (objectId, idParams, emptyBody)
+│   │   ├── validation.ts         shared Zod schemas (objectId, idParams, emptyBody, email, employeeCode, fullName, password policy)
 │   │   ├── pagination.ts         page/limit → skip/limit + meta
 │   │   └── async-handler.ts      wraps async controllers (Express 5 makes this optional)
 │   ├── middleware/
@@ -145,7 +147,7 @@ backend/
 │   │   └── error-handler.ts
 │   ├── modules/
 │   │   ├── auth/        auth.routes.ts · auth.controller.ts · auth.service.ts · auth.schemas.ts
-│   │   ├── users/       user.model.ts · users.routes.ts · users.controller.ts · users.service.ts · users.schemas.ts · user.mapper.ts
+│   │   ├── users/       user.model.ts · user.mapper.ts · seed-admin.ts · users.routes.ts · users.controller.ts · users.service.ts · users.schemas.ts
 │   │   ├── attendance/  attendance.model.ts · attendance.routes.ts · attendance.controller.ts · attendance.service.ts · attendance.schemas.ts · attendance.mapper.ts
 │   │   ├── reports/     reports.routes.ts · reports.controller.ts · reports.service.ts · reports.schemas.ts
 │   │   └── health/      health.routes.ts

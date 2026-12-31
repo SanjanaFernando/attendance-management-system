@@ -5,6 +5,15 @@ import { logger } from '../lib/logger.js';
 /** Accept a caller-supplied id only if it is short and safe to log (prevents log injection). */
 const SAFE_REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
 
+/**
+ * Full request path without the query string. `req.path` is relative to the router's mount point
+ * (e.g. "/health" instead of "/api/v1/health"), so log paths are taken from `originalUrl` instead.
+ */
+export function requestPath(originalUrl: string): string {
+  const queryStart = originalUrl.indexOf('?');
+  return queryStart === -1 ? originalUrl : originalUrl.slice(0, queryStart);
+}
+
 export interface RequestContextOptions {
   logRequests: boolean;
 }
@@ -26,7 +35,7 @@ export function requestContext(options: RequestContextOptions): RequestHandler {
         logger.info('http.request', {
           requestId: req.requestId,
           method: req.method,
-          path: req.path,
+          path: requestPath(req.originalUrl),
           status: res.statusCode,
           durationMs: Math.round(durationMs * 10) / 10,
         });

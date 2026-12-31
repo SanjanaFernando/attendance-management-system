@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import { createApp } from './app.js';
 import { EnvValidationError, parseEnv } from './config/env.js';
 import { connectDatabase, disconnectDatabase } from './db/connect.js';
+import { ensureIndexes } from './db/models.js';
 import { logger, serializeError } from './lib/logger.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -9,8 +10,12 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 async function main(): Promise<void> {
   const config = parseEnv(process.env);
 
-  await connectDatabase(config.MONGODB_URI, { autoIndex: config.NODE_ENV !== 'production' });
+  // Indexes are built explicitly (and awaited) instead of in the background, in every environment,
+  // so the server never accepts requests before uniqueness constraints exist.
+  await connectDatabase(config.MONGODB_URI, { autoIndex: false });
   logger.info('db.connected');
+  await ensureIndexes();
+  logger.info('db.indexes_ready');
 
   const app = createApp(config);
   const server = app.listen(config.PORT, () => {

@@ -8,6 +8,7 @@ import {
 } from '../db/errors.js';
 import { AppError, zodIssuesToDetails } from '../lib/errors.js';
 import { logger, serializeError } from '../lib/logger.js';
+import { requestPath } from './request-context.js';
 
 /** Error thrown by express.json() (body-parser). */
 interface BodyParserError {
@@ -83,7 +84,7 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
     logger.error('http.unhandled_error', {
       requestId: req.requestId,
       method: req.method,
-      path: req.path,
+      path: requestPath(req.originalUrl),
       ...serializeError(err),
     });
   }

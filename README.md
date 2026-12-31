@@ -20,6 +20,7 @@ cp backend/.env.example backend/.env   # then fill in real values
 | Command (from repo root) | Purpose |
 |---|---|
 | `npm run dev -w backend` | Run the API with auto-reload (reads `backend/.env`) |
+| `npm run seed:admin -w backend` | Create the first admin from `SEED_ADMIN_*` in `backend/.env` (does nothing if an active admin exists) |
 | `npm run build` | Compile all workspaces (`backend/dist`) |
 | `npm start -w backend` | Run the compiled API (reads `backend/.env` if present) |
 | `npm test` | Run all test suites. No Atlas or `.env` needed: tests use an in-memory MongoDB. The first run downloads a `mongod` binary (~100 MB, cached afterwards). |

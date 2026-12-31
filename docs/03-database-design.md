@@ -61,7 +61,7 @@ Referencing rather than embedding: sessions grow without bound and are queried i
 | `_id` | ObjectId | ✅ | |
 | `employeeCode` | string | ✅ | trim, uppercase, `^[A-Z0-9-]{3,20}$`, **unique**, immutable (Mongoose `immutable: true` + not in update schema) |
 | `email` | string | ✅ | trim, lowercase, valid email, max 254, **unique** |
-| `passwordHash` | string | ✅ | bcrypt hash. `select: false`. Removed in `toJSON`/`toObject` transforms. |
+| `passwordHash` | string | ✅ | bcrypt hash. `select: false`. Removed (with `tokenVersion`) in `toJSON`/`toObject` transforms. |
 | `fullName` | string | ✅ | trim, 2–100 chars |
 | `role` | enum | ✅ | `ADMIN` \| `EMPLOYEE`, default `EMPLOYEE` |
 | `status` | enum | ✅ | `ACTIVE` \| `INACTIVE`, default `ACTIVE` |
@@ -75,7 +75,7 @@ Referencing rather than embedding: sessions grow without bound and are queried i
 | `deactivatedBy` | ObjectId → users | | admin who deactivated |
 | `createdAt` / `updatedAt` | Date | ✅ | Mongoose `timestamps: true` |
 
-Schema options: `strict: 'throw'` (unknown fields are a programmer error), `timestamps: true`, collection name `users`.
+Schema options: `strict: 'throw'` (unknown fields are a programmer error), `timestamps: true`, collection name `users`. With `strict: 'throw'`, changing `employeeCode` on a document makes `save()` reject. Update queries cannot change it either.
 
 ## 3. `attendance_sessions` collection
 
@@ -122,7 +122,8 @@ stateDiagram-v2
 Notes:
 
 - Index names are explicit so the error handler can map `E11000` errors to precise codes (`uniq_email` → `DUPLICATE_EMAIL`, `uniq_employee_code` → `DUPLICATE_EMPLOYEE_CODE`, `uniq_open_session_per_employee` → `ALREADY_CHECKED_IN`).
-- `autoIndex` stays on in development/test. In production, indexes are built by `Model.syncIndexes()` in a startup step (fine at this scale). Tests call `await Model.init()` before running, so unique constraints exist when concurrency tests fire.
+- `autoIndex` is **off** in every environment. Instead, `server.ts` (and `seed:admin`) call `ensureIndexes()` from `src/db/models.ts` after connecting and **wait for it before serving requests**. It runs `createIndexes()` for every registered model, which only adds missing indexes and never drops any (unlike `syncIndexes()`), so it is safe on an existing database. If an index can't be built, e.g. a unique index over existing duplicate emails, startup fails rather than running without the guarantee. Tests use the same function through `useTestDatabase()`.
+- Unique indexes are declared only with `schema.index(..., { unique: true, name })`, never with `unique: true` on the field as well. Both together would create a second, auto-named index, and the error mapping relies on the names.
 - No text index: employee search uses a case-insensitive, **escaped**, anchored regex on `fullName`, `email` and `employeeCode`, which is adequate for hundreds of rows.
 
 ## 5. Constraints: where each one is enforced
@@ -260,4 +261,4 @@ Open sessions contribute 0 seconds and set `hasOpenSession: true`, so totals nev
 
 ## 9. Seeding
 
-`npm run seed:admin -w backend` reads `SEED_ADMIN_*` env vars and creates the first admin **only if no admin exists** (idempotent). It never prints the password. An optional `seed:demo` script (P2) creates sample employees and sessions for reviewers.
+`npm run seed:admin -w backend` reads `SEED_ADMIN_*` env vars, validates them (same email, code, name and password rules as the API), builds the indexes and creates an admin **only if no ACTIVE admin exists**. It is idempotent: a second run reports "already exists" and changes nothing. If every admin was deactivated, running it again is the recovery path. It never prints the password, and a clash with an existing user's email or code gives a clear error. The logic lives in `src/modules/users/seed-admin.ts` (tested against the in-memory database). `scripts/seed-admin.ts` is only a thin wrapper. An optional `seed:demo` script (P2) creates sample employees and sessions for reviewers.
