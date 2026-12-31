@@ -1,6 +1,6 @@
 # 03 — Database Design
 
-> **Status:** Draft v0.1. Related ADRs: [ADR-002](adr/ADR-002-single-users-collection.md), [ADR-003](adr/ADR-003-partial-unique-index-open-session.md), [ADR-006](adr/ADR-006-work-date-and-timezone.md), [ADR-007](adr/ADR-007-soft-deactivation.md).
+> **Status:** v1.0, matches the implementation as of T21. Related ADRs: [ADR-002](adr/ADR-002-single-users-collection.md), [ADR-003](adr/ADR-003-partial-unique-index-open-session.md), [ADR-006](adr/ADR-006-work-date-and-timezone.md), [ADR-007](adr/ADR-007-soft-deactivation.md).
 
 ## 1. Overview
 

@@ -1,6 +1,6 @@
 # 05 — Security Design
 
-> **Status:** Draft v0.1. Related ADR: [ADR-004](adr/ADR-004-jwt-bearer-with-token-version.md).
+> **Status:** v1.0, checklist verified in T20. Related ADR: [ADR-004](adr/ADR-004-jwt-bearer-with-token-version.md).
 
 ## 1. Principles
 

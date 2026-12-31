@@ -1,6 +1,6 @@
 # 06 — Testing Strategy
 
-> **Status:** Draft v0.1. Related ADR: [ADR-008](adr/ADR-008-testing-stack.md).
+> **Status:** v1.0, matches the test suites as of T21. Related ADR: [ADR-008](adr/ADR-008-testing-stack.md).
 
 ## 1. Goals
 
@@ -28,7 +28,7 @@ The emphasis is deliberately on **integration tests**. Most of the risk in this 
 |---|---|
 | Vitest | Test runner (backend and frontend). Native TS/ESM, fast. |
 | Supertest | HTTP assertions against `app` (built by `createApp()`, no `listen`) |
-| mongodb-memory-server (`MongoMemoryReplSet`, 1 node) | A real `mongod` in-process. Replica set mode enables transactions for the deactivation flow. |
+| mongodb-memory-server (`MongoMemoryReplSet`, 1 node) | A real `mongod` in-process. Replica set mode makes transactions available, matching Atlas. The deactivation flow ended up not using one (ADR-007 amendment), but the harness keeps the option. |
 | @testing-library/react + jsdom | Frontend component tests |
 | (optional) Playwright | One smoke flow: login → check-in → check-out |
 

@@ -1,6 +1,6 @@
 # 01 — Requirements
 
-> **Status:** Draft v0.1 (design phase, no code yet)
+> **Status:** v1.0. All P0 requirements are implemented (tasks T02–T21). P1/P2 items not built yet are listed in the README under "Known limitations".
 > **Source note:** The original LessTaxi assignment brief is **not in this repository**. These requirements come from the engineering constraints in `CLAUDE.md` and the stated project goal (an HR and Attendance Management System). Anything that does not come directly from `CLAUDE.md` is marked as an **assumption** (§7). Check every assumption against the brief before implementation starts.
 
 ## 1. Purpose
@@ -109,7 +109,7 @@ Priority: **P0** = must have for submission, **P1** = should have, **P2** = nice
 | FR-UI-01 | Login page. | P0 |
 | FR-UI-02 | Employee dashboard: current status, a check-in/check-out button, today's sessions and total. | P0 |
 | FR-UI-03 | Employee attendance history page with a date filter. | P0 |
-| FR-UI-04 | Admin employee list, create and edit pages, with deactivate/reactivate actions. | P0 |
+| FR-UI-04 | Admin employee list, create and edit pages, with a deactivate action. The reactivate action follows FR-EMP-07 (P1, task T24). | P0 |
 | FR-UI-05 | Admin attendance list and summary report pages. | P0 |
 | FR-UI-06 | Responsive layout so employees can check in from a phone. | P1 |
 | FR-UI-07 | Change-password page. | P1 |

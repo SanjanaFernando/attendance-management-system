@@ -1,71 +1,274 @@
 # LessTaxi HR & Attendance Management System
 
-An internal tool where employees check in and out of work and administrators manage employee records and attendance reports.
+An internal tool for LessTaxi:
+- **Employees** check in and out of work, as often as they need each day, and see their own attendance history.
+- **Administrators** manage employee records, see everyone's attendance and run worked-time reports.
 
-**Stack:** Next.js (App Router, TypeScript) · Express + TypeScript · MongoDB Atlas (Mongoose) · JWT + bcrypt · Zod · REST under `/api/v1`
+**Stack:** Next.js 16 (App Router, TypeScript, Tailwind) · Express 5 + TypeScript · MongoDB Atlas (Mongoose) · JWT + bcrypt · Zod · REST under `/api/v1`
 
-## Status
+## Contents
 
-**Backend P0 API complete (T03–T14).** The backend serves:
-- health, login (rate-limited) and `/auth/me`
-- admin employee management: `GET/POST /employees`, `GET/PATCH /employees/:id`, `POST /employees/:id/deactivate`
-- attendance: check-in, check-out, current status, own history (`/attendance/me`) and the admin list (`/attendance`)
-- the admin summary report: `GET /reports/attendance-summary`
+- [Features](#features)
+- [Prerequisites](#prerequisites)
+- [Setup](#setup)
+- [Running the app](#running-the-app)
+- [Testing and quality checks](#testing-and-quality-checks)
+- [Configuration reference](#configuration-reference)
+- [Project structure](#project-structure)
+- [Known limitations](#known-limitations)
+- [Troubleshooting](#troubleshooting)
+- [Documentation](#documentation)
 
-It also has a `seed:admin` script.
+## Features
 
-**Frontend (T15–T19).** A Next.js 16 app with:
-- sign-in and session restore
-- the employee dashboard (check-in/out with a live timer, today's sessions) and attendance history
-- admin pages: employees (list, create, edit, deactivate), all attendance and the summary report
-- a role guard on admin pages, and security headers (CSP etc.)
+**Employees** (and admins, who are employees too):
+- Sign in with email and password.
+- Check in and check out from the dashboard. A live timer runs while checked in, and today's sessions and worked time are shown.
+- Multiple sessions per day are allowed, but only one can be open at a time. A database index enforces this, including when two tabs or devices click at the same moment.
+- View their own history, filtered by date range and status.
 
-The security checklist was verified in T20 (`docs/05-security-design.md` §6). P1 items (reactivation, password changes, force-close, today overview) come next. Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
+**Administrators:**
+- Employee management:
+  - list employees, with search by name, email or code, filters and pagination;
+  - create employees and edit their profile or role;
+  - deactivate an employee.
+- Deactivating someone signs them out at once and closes their open session. Their history is kept.
+- See all attendance, filtered by employee, dates and status.
+- Run a summary report: worked time, sessions, and first in and last out per employee per day. Sessions that are still open, or open too long, are flagged.
 
-## Development setup
+**Security:**
+- Passwords are hashed with bcrypt and never returned by the API.
+- Roles and ownership are checked on the server for every request. Employees have no route that accepts another user's ID.
+- All attendance timestamps come from the server.
+- Every request is validated with Zod, and unknown fields are rejected.
+- Login is rate-limited, and error messages don't reveal which emails exist.
+- Tokens are revoked instantly on deactivation.
+- The frontend sends security headers, including a Content-Security-Policy.
 
-Prerequisites: Node.js 22 LTS or later, npm 10 or later.
+Details: [docs/05-security-design.md](docs/05-security-design.md).
+
+## Prerequisites
+
+- **Node.js 22 LTS** or later and **npm 10** or later (`node -v`, `npm -v`).
+- A **MongoDB database**, either of:
+  - a MongoDB Atlas cluster (the free M0 tier is enough);
+  - a local MongoDB 7+, e.g. `mongodb://127.0.0.1:27017/lesstaxi`.
+- Running the tests needs **no database**. They use an in-memory MongoDB.
+
+For Atlas you need:
+- a **database user** with read and write access to the `lesstaxi` database;
+- **Network Access** that allows your IP address;
+- the connection string from **Connect → Drivers**, with `/lesstaxi` added as the database name before the `?`.
+
+## Setup
+
+Run all commands from the repository root.
+
+**1. Install dependencies** (all workspaces):
 
 ```bash
-npm install                      # installs all workspaces
-cp backend/.env.example backend/.env   # then fill in real values
-npm run seed:admin -w backend    # once: creates the first admin
+npm install
 ```
 
-To run the app, start both in separate terminals and open http://localhost:3000:
+**2. Configure the backend.** Copy the example file and fill in real values:
 
 ```bash
-npm run dev -w backend           # API on http://localhost:4000
-npm run dev -w frontend          # web app on http://localhost:3000
+cp backend/.env.example backend/.env        # PowerShell: Copy-Item backend/.env.example backend/.env
 ```
 
-The frontend calls `http://localhost:4000/api/v1` and shows times in `Asia/Kolkata` by default. Override either in `frontend/.env.local` (see `frontend/.env.example`). Keep `NEXT_PUBLIC_APP_TIMEZONE` equal to the backend's `APP_TIMEZONE`. The API only accepts browser calls from origins listed in `CORS_ORIGIN` (default `http://localhost:3000`).
+You must change at least these:
 
-| Command (from repo root) | Purpose |
+| Variable | Value |
 |---|---|
-| `npm run dev -w backend` | Run the API with auto-reload (reads `backend/.env`) |
-| `npm run dev -w frontend` | Run the web app with hot reload |
-| `npm run seed:admin -w backend` | Create the first admin from `SEED_ADMIN_*` in `backend/.env` (does nothing if an active admin exists) |
-| `npm run build` | Build all workspaces (`backend/dist`, `frontend/.next`) |
-| `npm start -w backend` | Run the compiled API (reads `backend/.env` if present) |
-| `npm test` | Run all test suites (backend and frontend). No Atlas or `.env` needed: backend tests use an in-memory MongoDB. The first run downloads a `mongod` binary (~100 MB, cached afterwards). |
-| `npm run typecheck` | Type-check both apps (the frontend generates Next route types first) |
-| `npm run lint` | ESLint (backend: type-aware; frontend: `eslint-config-next`) |
-| `npm run format` / `npm run format:check` | Prettier write / check |
+| `MONGODB_URI` | Your connection string, ending in `/lesstaxi?…` |
+| `JWT_SECRET` | A random secret of at least 32 characters. Generate one with `node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"`. The placeholder from `.env.example` is refused. |
+| `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | The first admin's sign-in. The password needs 8–72 characters with at least one letter and one digit. |
+
+The server checks every variable at startup and stops with a list of what's wrong. It names the variables but never prints their values.
+
+**3. Create the first admin** (once):
+
+```bash
+npm run seed:admin -w backend
+```
+
+It prints `Admin created: …`. Run it again and it does nothing, because an active admin already exists. After this, **remove `SEED_ADMIN_PASSWORD` from `backend/.env`**. It is only read by this script.
+
+**4. (Optional) Configure the frontend.** By default the frontend calls `http://localhost:4000/api/v1` and shows times in `Asia/Kolkata`. To change either, copy `frontend/.env.example` to `frontend/.env.local` and edit it. See [Configuration reference](#configuration-reference).
+
+## Running the app
+
+### Development (auto-reload)
+
+Start each app in its own terminal:
+
+```bash
+npm run dev -w backend     # API on http://localhost:4000 (check http://localhost:4000/api/v1/health)
+npm run dev -w frontend    # web app on http://localhost:3000
+```
+
+Open **http://localhost:3000** and sign in with the seeded admin. You land on the admin home page.
+1. Create an employee under **Employees → New employee**.
+2. Sign in as them in a private/incognito window. Sign-in lasts for that tab only.
+3. Check in and out from their dashboard.
+
+### Production build (locally)
+
+```bash
+npm run build              # backend → backend/dist, frontend → frontend/.next
+npm start -w backend       # compiled API, reads backend/.env
+npm start -w frontend      # optimised web app on http://localhost:3000
+```
+
+The frontend reads `NEXT_PUBLIC_*` variables **at build time**, so rebuild after changing them.
+
+### Useful API checks
+
+```bash
+curl http://localhost:4000/api/v1/health
+# {"data":{"status":"ok","db":"up","time":"…"}}
+```
+
+Every endpoint is documented in [docs/04-api-specification.md](docs/04-api-specification.md). The backend logs one line per request: method, path, status, duration and request id. Passwords and tokens are never logged.
+
+## Testing and quality checks
+
+| Command (from the repo root) | What it does |
+|---|---|
+| `npm test` | Runs all tests: backend unit and integration tests, and frontend unit tests |
+| `npm test -w backend` / `npm test -w frontend` | Runs one app's tests |
+| `npm run lint` | ESLint (type-aware for the backend; `eslint-config-next` for the frontend) |
+| `npm run typecheck` | TypeScript strict type check for both apps |
+| `npm run format:check` / `npm run format` | Prettier check / fix |
+| `npm run build` | Compiles both apps |
+
+**No Atlas or `.env` is needed for tests.** The backend tests start an in-memory MongoDB replica set through `mongodb-memory-server`. The first run downloads a `mongod` binary of about 100 MB, which is cached afterwards.
+
+What the tests cover is described in [docs/06-testing-strategy.md](docs/06-testing-strategy.md):
+- **Every route** under every role: anonymous, employee, admin and deactivated user.
+- **Ownership:** employees can't reach anyone else's data.
+- **Validation and error mapping**, plus a guard that fails any test whose response leaks a password hash.
+- **Attendance edge cases:** midnight and timezone boundaries, a forgotten check-out, a check-in racing a deactivation.
+- **Concurrency:** parallel check-ins, check-outs and deactivations.
+- **The report aggregation.**
+- **Frontend unit tests** for the API client, session handling, form logic, formatting and security headers.
+
+## Configuration reference
+
+### Backend (`backend/.env`)
+
+| Variable | Required | Default | Purpose |
+|---|:-:|---|---|
+| `MONGODB_URI` | ✅ | – | MongoDB connection string (`mongodb://` or `mongodb+srv://`) |
+| `JWT_SECRET` | ✅ | – | Token signing secret, at least 32 characters |
+| `CORS_ORIGIN` | ✅ | – | Comma-separated list of frontend origins allowed to call the API, e.g. `http://localhost:3000` |
+| `NODE_ENV` | | `development` | `development`, `test` or `production` |
+| `PORT` | | `4000` | API port |
+| `JWT_EXPIRES_IN` | | `8h` | Token lifetime, e.g. `30m`, `8h` or `1d`. Users sign in again after it expires. |
+| `BCRYPT_COST` | | `12` | bcrypt cost factor, 4–14. At least 10 is enforced in production. |
+| `APP_TIMEZONE` | | `Asia/Kolkata` | IANA timezone that defines a work day |
+| `MAX_SESSION_HOURS` | | `16` | Open sessions older than this are flagged "Open too long" in reports |
+| `LOGIN_RATE_LIMIT_MAX` | | `5` | Failed logins allowed per IP and email per window. The per-IP limit is 10 times this. |
+| `LOGIN_RATE_LIMIT_WINDOW_MIN` | | `15` | Rate-limit window in minutes |
+| `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_CODE`, `SEED_ADMIN_NAME` | seed only | – | Used only by `npm run seed:admin` |
+
+### Frontend (`frontend/.env.local`, optional)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `NEXT_PUBLIC_API_URL` | `http://localhost:4000/api/v1` | API base URL. It is also allowed in the Content-Security-Policy. |
+| `NEXT_PUBLIC_APP_TIMEZONE` | `Asia/Kolkata` | Timezone for displaying times. **Keep it equal to the backend's `APP_TIMEZONE`.** |
+
+`NEXT_PUBLIC_*` values are built into the browser bundle, so never put secrets in them.
+
+**Secrets live only in `backend/.env`.** That file is git-ignored (only `.env.example` is tracked).
+
+## Project structure
+
+```text
+.
+├── backend/                 Express API (ES modules, TypeScript strict)
+│   ├── src/
+│   │   ├── config/          env validation (Zod)
+│   │   ├── db/              connection, index creation, DB error mapping
+│   │   ├── lib/             errors, logger, password, jwt, clock, time, validation helpers
+│   │   ├── middleware/      authenticate, authorize, validate, rate limit, error handler…
+│   │   ├── modules/         one folder per feature: routes → controller → service → model
+│   │   │   ├── auth/
+│   │   │   ├── users/       employees (admin) and the admin seed
+│   │   │   ├── attendance/
+│   │   │   └── reports/
+│   │   ├── app.ts           createApp(config): the Express app, used by the server and tests
+│   │   ├── routes.ts        mounts every module under /api/v1
+│   │   └── server.ts        entry point: env → DB → indexes → listen
+│   ├── scripts/seed-admin.ts
+│   └── tests/               unit/ and integration/ (Vitest + Supertest + in-memory MongoDB)
+├── frontend/                Next.js app
+│   ├── src/
+│   │   ├── app/             routes: /login, (app)/dashboard, (app)/attendance, (app)/admin/…
+│   │   ├── features/        auth, attendance, employees, admin (components and API calls)
+│   │   ├── components/      shared UI (Button, Alert, Field, Pagination…)
+│   │   └── lib/             api-client, types, formatting, dates, security headers
+│   └── tests/unit/
+└── docs/                    requirements, architecture, database, API, security, testing, tasks, ADRs
+```
 
 Conventions:
 - **Backend:** an ES module package (`"type": "module"`, TypeScript `NodeNext`), so relative imports use the `.js` extension (`import { x } from './x.js'`).
 - **Frontend:** imports `@/…` from `frontend/src`.
+- **Layering:** business logic lives in services, never in routes or controllers. Architecture: [docs/02-architecture.md](docs/02-architecture.md).
+
+## Known limitations
+
+All required (P0) tasks are done. These are the known gaps; the planned follow-ups are tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
+
+**Not built yet (planned):**
+- **Passwords can't be changed in the app** (T22, T24). Neither changing your own password nor an admin reset exists yet. Until then, the seeded admin's password stays as it was seeded, so choose a strong one.
+- **No reactivation** (T22). A deactivated employee can't be made active again from the app. Email and employee code stay reserved, including for inactive users.
+- **No force-close for forgotten check-outs** (T23). A session left open stays open until the employee checks out or is deactivated. Reports flag it as "Open too long" after `MAX_SESSION_HOURS`, and its time counts only once it is closed.
+- **Not built:**
+  - the "today" overview (T23, T24)
+  - CSV export (T26)
+  - a demo data script (T27)
+  - browser end-to-end tests (T28)
+  - frontend component tests (T25); the frontend currently has unit tests only
+- **Local only.** No deployment setup yet (T29).
+
+**By design:**
+- **Sign-in is per browser tab.** The token is kept in `sessionStorage`, so closing the tab signs you out, and a new tab asks you to sign in again. Tokens expire after `JWT_EXPIRES_IN` (8 h), and there are no refresh tokens. See [ADR-004](docs/adr/ADR-004-jwt-bearer-with-token-version.md).
+- **Login rate-limit counters are in memory.** They reset when the API restarts, and are not shared between several API instances.
+- **One company timezone** (`APP_TIMEZONE`) defines every work day. A session belongs to the day it **started** on, even if it ends after midnight.
+- **Reports list only days with attendance.** There are no "absent" rows, because no shift schedule exists.
+- **The employee filter** on the Attendance and Reports pages lists the first 100 employees by name.
+- **The live timer** on the dashboard uses the browser's clock. Recorded times always come from the server.
+- **The Content-Security-Policy allows inline scripts** (`'unsafe-inline'`). Next.js needs this for statically pre-rendered pages without nonces. The trade-off is in [docs/05-security-design.md](docs/05-security-design.md).
+
+**Assumptions:**
+- **The requirements are built on assumptions.** The original assignment brief isn't in the repository (T01). The assumptions are listed in [docs/01-requirements.md](docs/01-requirements.md) §7.
+
+## Troubleshooting
+
+| Symptom | Likely cause and fix |
+|---|---|
+| The API stops with `Invalid environment configuration` | The message lists each bad variable and rule. Fix `backend/.env`, and make sure `JWT_SECRET` isn't the example placeholder. |
+| `Server selection timed out`, `querySrv ENOTFOUND` or `bad auth` on start | Atlas: your IP isn't in **Network Access**, the cluster host in `MONGODB_URI` is wrong, or the user or password is wrong. URL-encode special characters in the password. |
+| The web app shows *"Cannot reach the server"* | The API isn't running, `NEXT_PUBLIC_API_URL` is wrong, or the frontend's origin isn't in `CORS_ORIGIN` (the scheme, host and port must match exactly). |
+| `EADDRINUSE` | Port 4000 or 3000 is already in use. Stop the other process, or change `PORT` (backend) or use `npm run dev -w frontend -- -p 3001`. If you change ports, update `CORS_ORIGIN` and `NEXT_PUBLIC_API_URL` to match. |
+| *"Too many attempts. Please try again in N minutes."* | The login rate limit. Wait, or restart the API in development. |
+| Changed `NEXT_PUBLIC_*` values have no effect | Restart `next dev`, or rebuild for `next start`. |
+| The first `npm test` hangs on downloading | `mongodb-memory-server` is fetching `mongod`. On a restricted network, set `MONGOMS_SYSTEM_BINARY` to the path of a local `mongod`. |
+| `npm install` fails building `bcrypt` | `bcrypt` ships prebuilt binaries for Node 22 on Windows, macOS and Linux. Check you are on Node 22+. Otherwise install your platform's C++ build tools. |
+| Postman returns 404 for a correct-looking URL | Check for a trailing space or newline in the URL. It shows up in the API log as `%0A` or `%20`. |
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
 | [01 Requirements](docs/01-requirements.md) | Functional and non-functional requirements, roles, business rules, edge cases, **assumptions** |
-| [02 Architecture](docs/02-architecture.md) | System and module structure, request lifecycle, dependencies |
+| [02 Architecture](docs/02-architecture.md) | System and module structure, request lifecycle, frontend design, dependencies |
 | [03 Database design](docs/03-database-design.md) | Collections, indexes, constraints, atomic operations |
 | [04 API specification](docs/04-api-specification.md) | Endpoints, request/response contracts, error codes |
-| [05 Security design](docs/05-security-design.md) | Auth flows, authorization model, threat model, checklist |
+| [05 Security design](docs/05-security-design.md) | Auth flows, authorization model, threat model, verified checklist |
 | [06 Testing strategy](docs/06-testing-strategy.md) | Test pyramid, tooling, test catalogue including concurrency |
-| [07 Implementation tasks](docs/07-implementation-roadmap.md) | Prioritised task list with dependencies |
+| [07 Implementation tasks](docs/07-implementation-roadmap.md) | Task list with priorities, dependencies and status |
 | [ADRs](docs/adr/README.md) | Architecture decision records |

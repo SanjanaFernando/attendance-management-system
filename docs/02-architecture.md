@@ -1,6 +1,6 @@
 # 02 — Architecture
 
-> **Status:** Draft v0.1. Related ADRs: [ADR-001](adr/ADR-001-monorepo-two-apps.md), [ADR-005](adr/ADR-005-layering-without-generic-repositories.md).
+> **Status:** v1.0, matches the implementation as of T21. Related ADRs: [ADR-001](adr/ADR-001-monorepo-two-apps.md), [ADR-005](adr/ADR-005-layering-without-generic-repositories.md).
 
 ## 1. Goals that shape the architecture
 

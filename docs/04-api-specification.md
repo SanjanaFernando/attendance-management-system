@@ -1,6 +1,6 @@
 # 04 — API Specification
 
-> **Status:** Draft v0.1. This document is the contract between `frontend/` and `backend/`. Any change to it must be explicit (CLAUDE.md: "Do not silently change established API contracts").
+> **Status:** v1.0. P0 endpoints are implemented. P1 endpoints are specified but not built yet (marked in §1). This document is the contract between `frontend/` and `backend/`. Any change to it must be explicit (CLAUDE.md: "Do not silently change established API contracts").
 
 ## 1. Endpoint summary
 
@@ -11,22 +11,24 @@ Base URL: `/api/v1`
 | 1 | GET | `/health` | – | – | Liveness + DB status | P0 |
 | 2 | POST | `/auth/login` | – | – | Log in, get token (rate-limited) | P0 |
 | 3 | GET | `/auth/me` | ✅ | any | Current user profile | P0 |
-| 4 | PATCH | `/auth/me/password` | ✅ | any | Change own password (rate-limited) | P1 |
+| 4 | PATCH | `/auth/me/password` | ✅ | any | Change own password (rate-limited) | P1 · not built (T22) |
 | 5 | GET | `/employees` | ✅ | ADMIN | List/search employees | P0 |
 | 6 | POST | `/employees` | ✅ | ADMIN | Create employee | P0 |
 | 7 | GET | `/employees/:id` | ✅ | ADMIN | Employee detail | P0 |
 | 8 | PATCH | `/employees/:id` | ✅ | ADMIN | Update profile / role | P0 |
 | 9 | POST | `/employees/:id/deactivate` | ✅ | ADMIN | Soft-deactivate | P0 |
-| 10 | POST | `/employees/:id/reactivate` | ✅ | ADMIN | Reactivate | P1 |
-| 11 | POST | `/employees/:id/reset-password` | ✅ | ADMIN | Set a temporary password | P1 |
+| 10 | POST | `/employees/:id/reactivate` | ✅ | ADMIN | Reactivate | P1 · not built (T22) |
+| 11 | POST | `/employees/:id/reset-password` | ✅ | ADMIN | Set a temporary password | P1 · not built (T22) |
 | 12 | POST | `/attendance/check-in` | ✅ | any | Start a session (self) | P0 |
 | 13 | POST | `/attendance/check-out` | ✅ | any | Close own open session | P0 |
 | 14 | GET | `/attendance/me/current` | ✅ | any | Own open session or null | P0 |
 | 15 | GET | `/attendance/me` | ✅ | any | Own session history | P0 |
 | 16 | GET | `/attendance` | ✅ | ADMIN | All sessions with filters | P0 |
-| 17 | POST | `/attendance/:sessionId/force-close` | ✅ | ADMIN | Close someone's open session | P1 |
+| 17 | POST | `/attendance/:sessionId/force-close` | ✅ | ADMIN | Close someone's open session | P1 · not built (T23) |
 | 18 | GET | `/reports/attendance-summary` | ✅ | ADMIN | Per employee per day totals | P0 |
-| 19 | GET | `/reports/today` | ✅ | ADMIN | Live overview | P1 |
+| 19 | GET | `/reports/today` | ✅ | ADMIN | Live overview | P1 · not built (T23) |
+
+All P0 endpoints (14 routes) are implemented and covered by the permission-matrix test (`backend/tests/integration/permissions.matrix.test.ts`). Until a P1 endpoint is built, calling it returns `404 NOT_FOUND`. Its contract below is the target for that task and will not change silently.
 
 **Ownership by design:** the self-service endpoints (`/attendance/check-in`, `/check-out`, `/me*`, `/auth/me*`) take **no user ID from the client**. The user is always `req.auth.userId` from the verified token. Employees have no route that accepts another user's ID.
 
