@@ -132,6 +132,7 @@ backend/
 │   │   ├── password.ts           bcrypt hash/compare + dummy hash for timing
 │   │   ├── clock.ts              clock.now(): single source of server time (stubbable in tests)
 │   │   ├── time.ts               toWorkDate(date, tz), duration helpers
+│   │   ├── validation.ts         shared Zod schemas (objectId, idParams, emptyBody)
 │   │   ├── pagination.ts         page/limit → skip/limit + meta
 │   │   └── async-handler.ts      wraps async controllers (Express 5 makes this optional)
 │   ├── middleware/
@@ -190,10 +191,13 @@ Env files load with Node's built-in `--env-file` flag, so there is no `dotenv` d
 - The central `errorHandler` maps:
   - `AppError` → its status/code
   - `ZodError` → `400 VALIDATION_ERROR` with `details: [{ path, message }]`
-  - Mongo duplicate key `E11000` → the matching `409` code (by index name), with a fallback `409 CONFLICT`
-  - JWT errors → `401 UNAUTHENTICATED`
-  - Malformed JSON → `400 INVALID_JSON`
+  - Mongo duplicate key `E11000` → the matching `409` code (by index name, see `src/db/errors.ts`), with a fallback `409 CONFLICT`
+  - Mongoose `CastError` / `ValidationError` → `400 VALIDATION_ERROR` (a safety net: Zod should catch these first)
+  - Malformed JSON → `400 INVALID_JSON`. Body over 10 kB → `413 PAYLOAD_TOO_LARGE`. Other body-parser errors → `400 BAD_REQUEST`.
+  - JWT errors are converted to `401 UNAUTHENTICATED` inside `authenticate` (T07), so the handler only sees `AppError`
   - anything else → `500 INTERNAL_ERROR`, with a generic message to the client and the full error logged with the request id
+- Translation lives in a pure `toAppError(err)` function (unit-tested). `errorHandler` only logs 5xx errors and writes the envelope.
+- `validate({ body, query, params })` parses all parts, reports every issue at once with prefixed paths (`body.email`), and stores results on `req.validated`, because Express 5's `req.query` is read-only. Controllers read typed values with `getValidated(req, schemas)`. A missing body is treated as `{}`.
 - Stack traces are never sent to clients in any environment.
 
 ### 4.7 Logging

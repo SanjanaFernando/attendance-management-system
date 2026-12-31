@@ -74,15 +74,19 @@ Pagination query: `page` (int ≥ 1, default 1) and `limit` (int 1–100, defaul
 
 ### 2.4 Error codes
 
+The implementation's source of truth is `ERROR_CATALOGUE` in `backend/src/lib/errors.ts`. Each code has exactly one HTTP status. Messages are generic and never echo stored data (e.g. a duplicate email is not repeated back).
+
 | HTTP | Code | When |
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | Zod failure (body/query/params), invalid ObjectId, bad date range |
 | 400 | `INVALID_JSON` | Malformed JSON body |
+| 400 | `BAD_REQUEST` | Any other unreadable request (unsupported body encoding, aborted upload) |
 | 401 | `UNAUTHENTICATED` | Missing/invalid/expired token, user inactive, `tokenVersion` mismatch |
 | 401 | `INVALID_CREDENTIALS` | Wrong email or password, **or** inactive account (deliberately the same message) |
 | 401 | `INVALID_CURRENT_PASSWORD` | Change-password with a wrong current password |
 | 403 | `FORBIDDEN` | Authenticated but the role is not allowed |
-| 404 | `NOT_FOUND` | Resource or route not found |
+| 404 | `NOT_FOUND` | Resource or route not found. An unsupported method on a known path also returns 404 (no 405). |
+| 409 | `CONFLICT` | Unique-index violation not covered by a more specific code (fallback) |
 | 409 | `DUPLICATE_EMAIL` | Email already used |
 | 409 | `DUPLICATE_EMPLOYEE_CODE` | Employee code already used |
 | 409 | `ALREADY_CHECKED_IN` | Open session exists |
@@ -90,6 +94,7 @@ Pagination query: `page` (int ≥ 1, default 1) and `limit` (int 1–100, defaul
 | 409 | `ALREADY_INACTIVE` / `ALREADY_ACTIVE` | Deactivate/reactivate no-op |
 | 409 | `CANNOT_MODIFY_SELF` | Admin deactivating/demoting self |
 | 409 | `LAST_ADMIN` | Would leave zero active admins |
+| 413 | `PAYLOAD_TOO_LARGE` | Request body over 10 kB |
 | 429 | `RATE_LIMITED` | Too many attempts. A `Retry-After` header is set. |
 | 500 | `INTERNAL_ERROR` | Unexpected error (generic message) |
 

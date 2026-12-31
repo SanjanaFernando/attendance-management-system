@@ -2,6 +2,8 @@ import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import type { AppConfig } from './config/env.js';
+import { errorHandler } from './middleware/error-handler.js';
+import { notFound } from './middleware/not-found.js';
 import { requestContext } from './middleware/request-context.js';
 import { createApiRouter } from './routes.js';
 
@@ -30,7 +32,8 @@ export function createApp(config: AppConfig): Express {
 
   app.use(API_PREFIX, createApiRouter());
 
-  // T04 adds the not-found handler and the central error handler here.
+  app.use(notFound);
+  app.use(errorHandler);
 
   return app;
 }
