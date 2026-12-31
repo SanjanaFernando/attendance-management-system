@@ -4,6 +4,7 @@ import {
   calendarDateSchema,
   calendarDateToUtc,
   emailSchema,
+  emptyBodySchema,
   employeeCodeSchema,
   fullNameSchema,
   idParamsSchema,
@@ -60,6 +61,9 @@ export const createEmployeeSchemas = {
 };
 
 export const getEmployeeSchemas = { params: idParamsSchema };
+
+/** No input besides the id: the time comes from the server and the actor from the token. */
+export const deactivateEmployeeSchemas = { params: idParamsSchema, body: emptyBodySchema };
 
 /**
  * Partial update. employeeCode (immutable), password, status and tokenVersion are deliberately absent:

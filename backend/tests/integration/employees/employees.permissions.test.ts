@@ -19,6 +19,7 @@ const ROUTES = [
   ['GET', `/api/v1/employees/${SOME_ID}`, undefined],
   ['GET', '/api/v1/employees/not-an-id', undefined],
   ['PATCH', `/api/v1/employees/${SOME_ID}`, { status: 'INACTIVE' }],
+  ['POST', `/api/v1/employees/${SOME_ID}/deactivate`, { reason: 'x' }],
 ] as const;
 
 function send(method: string, url: string, body: object | undefined, token?: string) {

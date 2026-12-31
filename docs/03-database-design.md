@@ -202,7 +202,7 @@ Steps 2–3 run **in this order, without a transaction** (revised during T10). T
 - A check-in that inserts **before** step 3 is closed by step 3.
 - A check-in that inserts **after** step 2 then re-reads the user, sees `INACTIVE` and closes its own session.
 
-A transaction would *open* a gap: a check-in could insert while the transaction is in progress (invisible to its step 3), then read the pre-commit `ACTIVE` status and return success, leaving an inactive user with an open session. Step 3 is idempotent (`closeOpenSession` returns `null` if nothing is open), so retrying a deactivation that failed between the steps completes it.
+A transaction would *open* a gap: a check-in could insert while the transaction is in progress (invisible to its step 3), then read the pre-commit `ACTIVE` status and return success, leaving an inactive user with an open session. Step 2 is conditional (`{ _id, status: 'ACTIVE' }`), so concurrent deactivations change the user, and `tokenVersion`, only once. Step 3 is idempotent (`closeOpenSession` returns `null` if nothing is open). If a deactivation fails between the steps, a retry gets `409 ALREADY_INACTIVE` but **first closes any leftover open session**, so no call to deactivate can leave an inactive user with an open session. Implemented in `deactivateEmployee()` (`users.service.ts`, T11).
 
 ### 6.4 Last-admin guard
 

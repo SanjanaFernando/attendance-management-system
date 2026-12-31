@@ -292,6 +292,13 @@ Body: `{}` (empty, strict). Deactivates the user, increments `tokenVersion`, and
 
 Errors: `400`, `401`, `403`, `404`, `409 ALREADY_INACTIVE`, `409 CANNOT_MODIFY_SELF`, `409 LAST_ADMIN`.
 
+Notes:
+- The user's tokens stop working immediately (`tokenVersion` is incremented), and they can no longer log in.
+- `closedSession` is closed at server time with `closedBy` = the calling admin.
+- Concurrent requests for the same employee: one `200`, the rest `409 ALREADY_INACTIVE`.
+- `409 ALREADY_INACTIVE` still closes any open session the inactive user may have left (repairs a half-finished deactivation).
+- Steps run in a fixed order without a transaction (database design §6.3).
+
 ### 3.10 `POST /employees/:id/reactivate` (ADMIN)
 
 Body `{}`. `200 { "data": UserDTO }`. Errors: `400`, `401`, `403`, `404`, `409 ALREADY_ACTIVE`.

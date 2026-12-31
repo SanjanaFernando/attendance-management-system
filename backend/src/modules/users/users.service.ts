@@ -1,5 +1,8 @@
-import type { QueryFilter, SortOrder } from 'mongoose';
+import { type QueryFilter, type SortOrder, Types } from 'mongoose';
+import { clock } from '../../lib/clock.js';
 import { AppError } from '../../lib/errors.js';
+import { type AttendanceSessionDTO, toSessionDTO } from '../attendance/attendance.mapper.js';
+import { closeOpenSession } from '../attendance/attendance.service.js';
 import {
   type Pagination,
   type PaginationMeta,
@@ -104,4 +107,69 @@ export async function updateEmployee(
   );
   if (!updated) throw notFound(); // removed between the read and the write
   return toUserDTO(updated);
+}
+
+export interface DeactivationResult {
+  employee: UserDTO;
+  closedSession: AttendanceSessionDTO | null;
+}
+
+/**
+ * Soft-deactivates an employee (FR-EMP-06, BR-05, BR-13, EC-09). History is preserved.
+ *
+ * Two steps, in this order and deliberately WITHOUT a transaction (docs/03-database-design.md §6.3):
+ *   1. set INACTIVE (+ deactivatedAt/By) and increment tokenVersion, which revokes every token at once
+ *   2. close any OPEN session with closeReason DEACTIVATION
+ * Together with the check-in race guard this covers every interleaving with a concurrent check-in.
+ * Step 1 is conditional on status ACTIVE, so concurrent deactivations change the user only once.
+ */
+export async function deactivateEmployee(id: string, actor: Actor): Promise<DeactivationResult> {
+  const target = await User.findById(id);
+  if (!target) throw notFound();
+
+  const employeeId = target._id;
+  const actorId = new Types.ObjectId(actor.userId);
+
+  if (employeeId.equals(actorId)) {
+    throw new AppError('CANNOT_MODIFY_SELF', 'You cannot deactivate your own account');
+  }
+
+  if (target.status === 'INACTIVE') {
+    // Completes a deactivation that failed between steps 1 and 2: an inactive user never keeps an open session.
+    await closeOpenSession({ employeeId }, { reason: 'DEACTIVATION', closedBy: actorId });
+    throw new AppError('ALREADY_INACTIVE');
+  }
+
+  if (target.role === 'ADMIN') {
+    // Unreachable through the API (the caller is a different active admin); a race safety net (BR-12).
+    const activeAdmins = await User.countDocuments({ role: 'ADMIN', status: 'ACTIVE' });
+    if (activeAdmins <= 1) throw new AppError('LAST_ADMIN');
+  }
+
+  const now = clock.now();
+
+  // Step 1
+  const deactivated = await User.findOneAndUpdate(
+    { _id: employeeId, status: 'ACTIVE' },
+    {
+      $set: { status: 'INACTIVE', deactivatedAt: now, deactivatedBy: actorId },
+      $inc: { tokenVersion: 1 },
+    },
+    { returnDocument: 'after' },
+  );
+  if (!deactivated) {
+    // A concurrent request deactivated them first (and is closing the session itself).
+    throw new AppError('ALREADY_INACTIVE');
+  }
+
+  // Step 2
+  const closedSession = await closeOpenSession(
+    { employeeId },
+    { reason: 'DEACTIVATION', closedBy: actorId, now },
+  );
+
+  return {
+    employee: toUserDTO(deactivated),
+    closedSession: closedSession ? toSessionDTO(closedSession) : null,
+  };
 }

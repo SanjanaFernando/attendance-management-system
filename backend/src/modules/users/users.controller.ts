@@ -3,11 +3,18 @@ import { requireAuth } from '../../middleware/authenticate.js';
 import { getValidated } from '../../middleware/validate.js';
 import {
   createEmployeeSchemas,
+  deactivateEmployeeSchemas,
   getEmployeeSchemas,
   listEmployeesSchemas,
   updateEmployeeSchemas,
 } from './users.schemas.js';
-import { createEmployee, getEmployee, listEmployees, updateEmployee } from './users.service.js';
+import {
+  createEmployee,
+  deactivateEmployee,
+  getEmployee,
+  listEmployees,
+  updateEmployee,
+} from './users.service.js';
 
 export function createUsersController(options: { bcryptCost: number; apiPrefix: string }) {
   const list: RequestHandler = async (req, res) => {
@@ -35,5 +42,11 @@ export function createUsersController(options: { bcryptCost: number; apiPrefix: 
     res.json({ data: await updateEmployee(params.id, body, { userId }) });
   };
 
-  return { list, create, getOne, update };
+  const deactivate: RequestHandler = async (req, res) => {
+    const { params } = getValidated(req, deactivateEmployeeSchemas);
+    const { userId } = requireAuth(req);
+    res.json({ data: await deactivateEmployee(params.id, { userId }) });
+  };
+
+  return { list, create, getOne, update, deactivate };
 }

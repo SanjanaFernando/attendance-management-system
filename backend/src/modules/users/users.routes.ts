@@ -6,6 +6,7 @@ import { validate } from '../../middleware/validate.js';
 import { createUsersController } from './users.controller.js';
 import {
   createEmployeeSchemas,
+  deactivateEmployeeSchemas,
   getEmployeeSchemas,
   listEmployeesSchemas,
   updateEmployeeSchemas,
@@ -25,6 +26,11 @@ export function createUsersRouter(config: AppConfig, apiPrefix: string): Router 
   router.post('/employees', validate(createEmployeeSchemas), controller.create);
   router.get('/employees/:id', validate(getEmployeeSchemas), controller.getOne);
   router.patch('/employees/:id', validate(updateEmployeeSchemas), controller.update);
+  router.post(
+    '/employees/:id/deactivate',
+    validate(deactivateEmployeeSchemas),
+    controller.deactivate,
+  );
 
   return router;
 }
