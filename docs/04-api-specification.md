@@ -336,15 +336,15 @@ Errors: `401`, `409 NO_OPEN_SESSION`.
 
 Query: `from`, `to` (`YYYY-MM-DD`, optional. Default: last 30 days ending today in `APP_TIMEZONE`. Requires `from ≤ to` and a span ≤ 366 days), `status` (optional), `page`, `limit`.
 
-Sorted by `workDate` desc, then `checkInAt` desc.
+Sorted by `workDate` desc, then `checkInAt` desc, then `_id` (stable pages). There is no `employeeId` parameter: the caller only ever sees their own sessions, and sending one → `400`.
 
-`200 { "data": AttendanceSessionDTO[], "meta": {…} }`
+`200 { "data": AttendanceSessionDTO[], "meta": { page, limit, total, totalPages, from, to } }`. `meta.from`/`meta.to` are the resolved range, after defaults.
 
 ### 3.16 `GET /attendance` (ADMIN)
 
 Query: `employeeId` (optional ObjectId), `from`, `to` (as §3.15), `status`, `page`, `limit`.
 
-`200 { "data": AdminAttendanceSessionDTO[], "meta": {…} }`. Errors: `400`, `401`, `403`.
+`200 { "data": AdminAttendanceSessionDTO[], "meta": { page, limit, total, totalPages, from, to } }`. Same sort and default range as §3.15. Deactivated employees' sessions are included, and their `employee.status` is `INACTIVE`. Errors: `400`, `401`, `403`.
 
 ### 3.17 `POST /attendance/:sessionId/force-close` (ADMIN)
 
@@ -379,7 +379,16 @@ Query: `from`, `to` (**required**, `YYYY-MM-DD`, span ≤ 366 days), `employeeId
 }
 ```
 
-Only days with at least one session appear. No "absent" rows (A-08).
+Only days with at least one session appear. No "absent" rows (A-08). Field rules:
+- Rows are sorted by `workDate` desc, then `employee.employeeCode` asc.
+- `totalSeconds` counts closed sessions only (an open session adds 0).
+- `lastCheckOutAt` is `null` when none of that day's sessions is closed.
+- `hasOpenSession` is true if any session that day is still open.
+- `exceedsMaxDuration` is true if that open session started more than `MAX_SESSION_HOURS` (default 16) before the current server time.
+- `meta.total` and `meta.grandTotalSeconds` cover the whole range, not just the page.
+- `employeeId` and `department` (exact match) can be combined, and a row must match both.
+- Deactivated employees' days are included.
+- Unknown query parameters → `400`.
 
 ### 3.19 `GET /reports/today` (ADMIN)
 

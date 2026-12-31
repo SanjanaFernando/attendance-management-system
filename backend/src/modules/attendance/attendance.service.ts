@@ -1,13 +1,18 @@
-import { Types } from 'mongoose';
+import { type QueryFilter, type SortOrder, Types } from 'mongoose';
 import { isDuplicateKeyError } from '../../db/errors.js';
 import { clock } from '../../lib/clock.js';
+import { type DateRange, resolveDateRange } from '../../lib/date-range.js';
 import { AppError } from '../../lib/errors.js';
+import { type PaginationMeta, paginationMeta, skipFor } from '../../lib/pagination.js';
 import { toWorkDate } from '../../lib/time.js';
+import { type EmployeeRefDTO, toEmployeeRef } from '../users/user.mapper.js';
 import { User } from '../users/user.model.js';
+import type { ListSessionsQuery, MyHistoryQuery } from './attendance.schemas.js';
 import { type AttendanceSessionDTO, toSessionDTO } from './attendance.mapper.js';
 import {
   ATTENDANCE_INDEX,
   AttendanceSession,
+  type AttendanceSessionAttrs,
   type AttendanceSessionDocument,
   type CloseReason,
 } from './attendance.model.js';
@@ -159,4 +164,88 @@ export async function getCurrentAttendance(
     openSession: openSession ? toSessionDTO(openSession) : null,
     today: { workDate, sessions: today?.sessions ?? 0, totalSeconds: today?.totalSeconds ?? 0 },
   };
+}
+
+export type SessionListMeta = PaginationMeta & DateRange;
+
+export interface AdminAttendanceSessionDTO extends AttendanceSessionDTO {
+  employee: EmployeeRefDTO;
+}
+
+/** Newest first; _id breaks ties so page boundaries are stable. Matches the history indexes. */
+const NEWEST_FIRST: Record<string, SortOrder> = { workDate: -1, checkInAt: -1, _id: -1 };
+
+async function findSessionPage(
+  filter: QueryFilter<AttendanceSessionAttrs>,
+  query: { page: number; limit: number },
+) {
+  const [sessions, total] = await Promise.all([
+    AttendanceSession.find(filter).sort(NEWEST_FIRST).skip(skipFor(query)).limit(query.limit),
+    AttendanceSession.countDocuments(filter),
+  ]);
+  return { sessions, total };
+}
+
+function rangeFilter(
+  range: DateRange,
+  status: ListSessionsQuery['status'],
+): QueryFilter<AttendanceSessionAttrs> {
+  return {
+    workDate: { $gte: range.from, $lte: range.to },
+    ...(status ? { status } : {}),
+  };
+}
+
+/**
+ * The caller's own sessions (FR-ATT-05). The employee is always the token's subject, never a parameter,
+ * so one employee can never read another's attendance (T1).
+ */
+export async function listMySessions(
+  userId: string,
+  query: MyHistoryQuery,
+  settings: AttendanceSettings,
+): Promise<{ data: AttendanceSessionDTO[]; meta: SessionListMeta }> {
+  const range = resolveDateRange(query, toWorkDate(clock.now(), settings.timeZone));
+  const filter = { employeeId: oid(userId), ...rangeFilter(range, query.status) };
+
+  const { sessions, total } = await findSessionPage(filter, query);
+  return {
+    data: sessions.map(toSessionDTO),
+    meta: { ...paginationMeta(query, total), ...range },
+  };
+}
+
+/**
+ * All employees' sessions, optionally for one employee (FR-ATT-06, admin only). Each row carries a
+ * minimal employee reference, loaded with one query per page rather than one per row.
+ * Deactivated employees' sessions are included (history is preserved, BR-05).
+ */
+export async function listSessions(
+  query: ListSessionsQuery,
+  settings: AttendanceSettings,
+): Promise<{ data: AdminAttendanceSessionDTO[]; meta: SessionListMeta }> {
+  const range = resolveDateRange(query, toWorkDate(clock.now(), settings.timeZone));
+  const filter = {
+    ...(query.employeeId ? { employeeId: oid(query.employeeId) } : {}),
+    ...rangeFilter(range, query.status),
+  };
+
+  const { sessions, total } = await findSessionPage(filter, query);
+
+  const employeeIds = [...new Set(sessions.map((s) => s.employeeId.toString()))].map(oid);
+  const employees = await User.find({ _id: { $in: employeeIds } })
+    .select('employeeCode fullName status')
+    .lean();
+  const refs = new Map(employees.map((e) => [e._id.toString(), toEmployeeRef(e)]));
+
+  const data = sessions.map((session) => {
+    const ref = refs.get(session.employeeId.toString());
+    if (!ref) {
+      // Users are never deleted (BR-05), so this indicates corrupted data.
+      throw new Error(`Session ${session._id.toString()} references a missing employee`);
+    }
+    return { ...toSessionDTO(session), employee: ref };
+  });
+
+  return { data, meta: { ...paginationMeta(query, total), ...range } };
 }

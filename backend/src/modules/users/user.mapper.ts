@@ -19,6 +19,28 @@ export interface UserDTO {
   updatedAt: string;
 }
 
+/** Minimal employee reference embedded in admin attendance rows and reports (API spec §2.5). */
+export interface EmployeeRefDTO {
+  id: string;
+  employeeCode: string;
+  fullName: string;
+  status: UserStatus;
+}
+
+export function toEmployeeRef(user: {
+  _id: Types.ObjectId;
+  employeeCode: string;
+  fullName: string;
+  status: UserStatus;
+}): EmployeeRefDTO {
+  return {
+    id: user._id.toString(),
+    employeeCode: user.employeeCode,
+    fullName: user.fullName,
+    status: user.status,
+  };
+}
+
 /** Anything with the user fields: a hydrated document or a lean object. */
 export type UserRecord = Omit<UserAttrs, 'passwordHash' | 'tokenVersion'> & {
   _id: Types.ObjectId;

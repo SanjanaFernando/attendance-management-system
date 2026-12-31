@@ -81,7 +81,7 @@ Test configuration: `BCRYPT_COST=4`, a fixed `JWT_SECRET`, `APP_TIMEZONE=Asia/Ko
 
 ### 6.2 Permission matrix (table-driven)
 
-One parameterised suite iterates over **every endpoint** × `{ no token, EMPLOYEE, ADMIN }` and asserts the expected class of status (`401` / `403` / allowed). The matrix is defined once, next to the route list, so adding a route without adding a row fails the suite. A simple check compares it with `app._router` routes.
+One parameterised suite (`tests/integration/permissions.matrix.test.ts`, T12) iterates over **every endpoint** × `{ no token, EMPLOYEE, ADMIN }` and asserts the expected class of status (`401` / `403` / allowed, never `5xx`). Each row declares the route's access level: `public`, `authenticated` or `admin`. Admin rows deliberately send invalid input, so a `403` proves the role check runs **before** validation. A coverage test walks the real router built by `createApiRouter()` (Express 5 `router.stack`, including nested module routers) and fails if any route lacks a row or any row lacks a route. Adding an endpoint therefore forces a decision about who may call it.
 
 ### 6.3 Ownership
 
