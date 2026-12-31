@@ -1,5 +1,5 @@
 import express, { type Express } from 'express';
-import request from 'supertest';
+import { api } from '../helpers/api.js';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { logger } from '../../src/lib/logger.js';
@@ -54,7 +54,7 @@ const VALID_ID = '665f1c2ab3c4d5e6f7a8b9c0';
 
 describe('validate middleware', () => {
   it('passes parsed, transformed and defaulted values to the handler', async () => {
-    const res = await request(app)
+    const res = await api(app)
       .post(`/things/${VALID_ID.toUpperCase()}`)
       .send({ email: 'Asha.Rao@LessTaxi.Example', name: 'Asha' });
 
@@ -65,16 +65,14 @@ describe('validate middleware', () => {
   });
 
   it('coerces query strings', async () => {
-    const res = await request(app)
+    const res = await api(app)
       .post(`/things/${VALID_ID}?page=3`)
       .send({ email: 'a@b.co', name: 'Al' });
     expect((res.body as { data: { page: number } }).data.page).toBe(3);
   });
 
   it('reports issues from params, query and body together with prefixed paths', async () => {
-    const res = await request(app)
-      .post('/things/not-an-id?page=0')
-      .send({ email: 'nope', name: 'A' });
+    const res = await api(app).post('/things/not-an-id?page=0').send({ email: 'nope', name: 'A' });
     const body = res.body as ErrorBody;
 
     expect(res.status).toBe(400);
@@ -88,7 +86,7 @@ describe('validate middleware', () => {
   });
 
   it('rejects unknown body keys (mass assignment)', async () => {
-    const res = await request(app)
+    const res = await api(app)
       .post(`/things/${VALID_ID}`)
       .send({ email: 'a@b.co', name: 'Al', role: 'ADMIN' });
     const body = res.body as ErrorBody;
@@ -99,7 +97,7 @@ describe('validate middleware', () => {
   });
 
   it('rejects unknown query keys', async () => {
-    const res = await request(app)
+    const res = await api(app)
       .post(`/things/${VALID_ID}?employeeId=${VALID_ID}`)
       .send({ email: 'a@b.co', name: 'Al' });
     expect(res.status).toBe(400);
@@ -107,7 +105,7 @@ describe('validate middleware', () => {
   });
 
   it('rejects repeated query parameters (parameter pollution)', async () => {
-    const res = await request(app)
+    const res = await api(app)
       .post(`/things/${VALID_ID}?page=1&page=2`)
       .send({ email: 'a@b.co', name: 'Al' });
     expect(res.status).toBe(400);
@@ -115,7 +113,7 @@ describe('validate middleware', () => {
   });
 
   it('rejects operator objects where a string is expected (NoSQL injection)', async () => {
-    const res = await request(app)
+    const res = await api(app)
       .post(`/things/${VALID_ID}`)
       .send({ email: { $ne: null }, name: 'Al' });
     expect(res.status).toBe(400);
@@ -124,17 +122,17 @@ describe('validate middleware', () => {
 
   describe('strict empty body', () => {
     it('accepts a request with no body', async () => {
-      const res = await request(app).post('/actions/check-in');
+      const res = await api(app).post('/actions/check-in');
       expect(res.status).toBe(201);
     });
 
     it('accepts {}', async () => {
-      const res = await request(app).post('/actions/check-in').send({});
+      const res = await api(app).post('/actions/check-in').send({});
       expect(res.status).toBe(201);
     });
 
     it('rejects a client-supplied timestamp', async () => {
-      const res = await request(app)
+      const res = await api(app)
         .post('/actions/check-in')
         .send({ checkInAt: '2020-01-01T00:00:00.000Z' });
       const body = res.body as ErrorBody;
@@ -143,7 +141,7 @@ describe('validate middleware', () => {
     });
 
     it('rejects a non-object JSON body', async () => {
-      const res = await request(app)
+      const res = await api(app)
         .post('/actions/check-in')
         .set('Content-Type', 'application/json')
         .send('[]');
@@ -153,7 +151,7 @@ describe('validate middleware', () => {
 
   it('surfaces a missing validate() middleware as a 500', async () => {
     const logSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    const res = await request(app).get('/no-validate');
+    const res = await api(app).get('/no-validate');
     expect(res.status).toBe(500);
     expect(logSpy).toHaveBeenCalledOnce();
   });

@@ -1,5 +1,5 @@
 import express, { type Express } from 'express';
-import request from 'supertest';
+import { api } from '../helpers/api.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { AppError } from '../../src/lib/errors.js';
@@ -56,7 +56,7 @@ describe('central error handler', () => {
   });
 
   it('renders AppError with its status, code, message, details and requestId', async () => {
-    const res = await request(app).get('/app-error').set('X-Request-Id', 'test-request-0001');
+    const res = await api(app).get('/app-error').set('X-Request-Id', 'test-request-0001');
     expect(res.status).toBe(409);
     expect(res.headers['content-type']).toMatch(/application\/json/);
     expect(res.body).toEqual({
@@ -70,13 +70,13 @@ describe('central error handler', () => {
   });
 
   it('handles errors thrown from async handlers (Express 5)', async () => {
-    const res = await request(app).get('/async-app-error');
+    const res = await api(app).get('/async-app-error');
     expect(res.status).toBe(403);
     expect((res.body as ErrorBody).error.code).toBe('FORBIDDEN');
   });
 
   it('omits details when there are none', async () => {
-    const res = await request(app).get('/async-app-error');
+    const res = await api(app).get('/async-app-error');
     expect((res.body as ErrorBody).error).not.toHaveProperty('details');
   });
 
@@ -85,7 +85,7 @@ describe('central error handler', () => {
     async (path) => {
       const logSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
 
-      const res = await request(app).get(path);
+      const res = await api(app).get(path);
       const body = res.body as ErrorBody;
 
       expect(res.status).toBe(500);
@@ -103,12 +103,12 @@ describe('central error handler', () => {
 
   it('does not log expected 4xx errors', async () => {
     const logSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-    await request(app).get('/app-error');
+    await api(app).get('/app-error');
     expect(logSpy).not.toHaveBeenCalled();
   });
 
   it('maps duplicate-key errors to 409 without leaking the value', async () => {
-    const res = await request(app).get('/duplicate');
+    const res = await api(app).get('/duplicate');
     expect(res.status).toBe(409);
     expect((res.body as ErrorBody).error.code).toBe('DUPLICATE_EMAIL');
     expect(res.text).not.toContain('a@b.co');
@@ -117,7 +117,7 @@ describe('central error handler', () => {
   it('delegates to Express when headers were already sent', async () => {
     vi.spyOn(logger, 'error').mockImplementation(() => undefined);
     // Express ends (or destroys) the broken response instead of writing a second, JSON one.
-    const received = await request(app)
+    const received = await api(app)
       .get('/headers-sent')
       .then(
         (res) => res.text,
@@ -131,7 +131,7 @@ describe('real app: not found and body parsing', () => {
   const app = createApp(testConfig());
 
   it('returns a JSON 404 for unknown routes without echoing the path', async () => {
-    const res = await request(app).get('/api/v1/does-not-exist/<script>');
+    const res = await api(app).get('/api/v1/does-not-exist/<script>');
     const body = res.body as ErrorBody;
     expect(res.status).toBe(404);
     expect(body.error.code).toBe('NOT_FOUND');
@@ -141,19 +141,19 @@ describe('real app: not found and body parsing', () => {
   });
 
   it('returns a JSON 404 for paths outside /api/v1', async () => {
-    const res = await request(app).get('/');
+    const res = await api(app).get('/');
     expect(res.status).toBe(404);
     expect((res.body as ErrorBody).error.code).toBe('NOT_FOUND');
   });
 
   it('returns a JSON 404 for a wrong method on a known path', async () => {
-    const res = await request(app).delete('/api/v1/health');
+    const res = await api(app).delete('/api/v1/health');
     expect(res.status).toBe(404);
     expect((res.body as ErrorBody).error.code).toBe('NOT_FOUND');
   });
 
   it('returns 400 INVALID_JSON for malformed JSON', async () => {
-    const res = await request(app)
+    const res = await api(app)
       .post('/api/v1/health')
       .set('Content-Type', 'application/json')
       .send('{"email": "x",');
@@ -163,7 +163,7 @@ describe('real app: not found and body parsing', () => {
   });
 
   it('returns 413 PAYLOAD_TOO_LARGE for bodies over 10kb', async () => {
-    const res = await request(app)
+    const res = await api(app)
       .post('/api/v1/health')
       .set('Content-Type', 'application/json')
       .send(JSON.stringify({ blob: 'x'.repeat(11 * 1024) }));
@@ -172,7 +172,7 @@ describe('real app: not found and body parsing', () => {
   });
 
   it('keeps security headers on error responses', async () => {
-    const res = await request(app).get('/nope');
+    const res = await api(app).get('/nope');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['x-powered-by']).toBeUndefined();
   });

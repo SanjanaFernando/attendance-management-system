@@ -22,7 +22,7 @@ cp backend/.env.example backend/.env   # then fill in real values
 | `npm run dev -w backend` | Run the API with auto-reload (reads `backend/.env`) |
 | `npm run build` | Compile all workspaces (`backend/dist`) |
 | `npm start -w backend` | Run the compiled API (reads `backend/.env` if present) |
-| `npm test` | Run all test suites |
+| `npm test` | Run all test suites. No Atlas or `.env` needed: tests use an in-memory MongoDB. The first run downloads a `mongod` binary (~100 MB, cached afterwards). |
 | `npm run typecheck` | Type-check source, tests and scripts |
 | `npm run lint` | ESLint (type-aware) |
 | `npm run format` / `npm run format:check` | Prettier write / check |

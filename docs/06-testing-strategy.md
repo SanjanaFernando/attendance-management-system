@@ -36,8 +36,14 @@ Test configuration: `BCRYPT_COST=4`, a fixed `JWT_SECRET`, `APP_TIMEZONE=Asia/Ko
 
 ## 4. Test environment and data
 
-- `tests/setup.ts`: start the replica set once per run, connect Mongoose, **`await Promise.all([User.init(), AttendanceSession.init()])`** so the unique and partial indexes exist before any test, and clear collections `beforeEach`.
-- Factories in `tests/helpers/factories.ts`: `createUser({ role, status, ... })` and `createSession({ employeeId, status, checkInAt })`. Factories insert directly with models, so tests can set up historical sessions, which the API itself cannot do.
+- `tests/global-setup.ts` (Vitest `globalSetup`) starts **one** single-node `MongoMemoryReplSet` per run and shares its URI through Vitest's `provide`/`inject`.
+- Test files that need MongoDB call **`useTestDatabase()`** (`tests/helpers/db.ts`) at the top level. It is opt-in, so pure unit tests never connect.
+  - `beforeAll`: connect through the production `connectDatabase()` to a **uniquely named database per file**, because files run in parallel. Then `await model.init()` for every registered model, so unique and partial indexes exist before any test.
+  - `afterEach`: `deleteMany({})` on every collection. Collections and indexes are kept, so nothing has to be rebuilt.
+  - `afterAll`: drop the database and disconnect.
+- `tests/integration/test-harness.test.ts` proves the harness: it connects to a replica set, isolates each file's data, clears data between tests, supports transactions (commit and abort), and enforces a partial unique index under 10 concurrent inserts. It also maps a real E11000 through `toAppError`.
+- Every integration suite sends requests through **`api(app)`** (`tests/helpers/api.ts`) instead of `request(app)`. It behaves the same, except that each response is checked for `passwordHash`, `tokenVersion` and bcrypt hashes (§6.8).
+- Factories (`tests/helpers/factories.ts`, added with the models in T06/T09): `createUser({ role, status, ... })` and `createSession({ employeeId, status, checkInAt })`. Factories insert directly with models, so tests can set up historical sessions, which the API itself cannot do.
 - `loginAs(user)` helper returns a bearer token through the real login endpoint (one test), or signs a token directly for speed (all other tests).
 - Time control: services take the time from a tiny `clock.now()` module, so tests can stub it with `vi.spyOn(clock, 'now')` for midnight/DST cases without fake timers interfering with the Mongo driver.
 
@@ -137,7 +143,7 @@ Today: counts and the `currentlyCheckedIn` list are correct. Inactive users are 
 - Unknown route → 404 envelope. Malformed JSON → 400 `INVALID_JSON`. Body over 10 kB → 413.
 - Every error response matches the envelope schema, including `requestId`.
 - Helmet headers are present. `x-powered-by` is absent.
-- **Leak guard:** a Supertest wrapper used by all suites fails the test if any response body contains `passwordHash`, `tokenVersion` or the regex `\$2[aby]\$`.
+- **Leak guard:** the `api(app)` Supertest wrapper used by all suites fails the test if any response body contains `passwordHash`, `tokenVersion` or a bcrypt hash (`\$2[aby]\$\d{2}\$`). The guard itself is unit-tested (`tests/unit/helpers/leak-guard.test.ts`).
 
 ## 7. Frontend tests (light, P1)
 

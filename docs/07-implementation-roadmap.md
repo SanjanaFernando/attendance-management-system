@@ -12,11 +12,11 @@
 | T02 | Root workspace, `backend/` package, TS strict, ESLint/Prettier, `git init`, `.gitignore`, `.env.example` | P0 | T01 | `npm run build -w backend` passes |
 | T03 | `config/env.ts` (Zod), `db/connect.ts`, `app.ts`/`server.ts`, helmet, CORS, JSON limit, request id + logger, `/health` | P0 | T02 | Health test green |
 | T04 | `AppError`, error catalogue, `errorHandler`, `notFound`, `validate` middleware | P0 | T03 | Error-mapping unit tests green |
-| T05 | Test harness: Vitest, `MongoMemoryReplSet` setup, factories, leak-guard wrapper | P0 | T03 | Sample integration test green |
-| T06 | `User` model + indexes + mapper, `seed-admin` script | P0 | T05 | Duplicate-index tests green |
+| T05 | Test harness: Vitest, `MongoMemoryReplSet` setup, per-file test databases, leak-guard wrapper | P0 | T03 | Sample integration test green |
+| T06 | `User` model + indexes + mapper, user test factory, `seed-admin` script | P0 | T05 | Duplicate-index tests green |
 | T07 | Auth: login (dummy-hash timing, generic errors), `authenticate` (tokenVersion/status), `authorize`, `/auth/me`, login rate limiting | P0 | T06 | Testing §6.1 tests green |
 | T08 | Employees: `POST/GET/GET:id/PATCH /employees` with search, filters, pagination, duplicate mapping, last-admin and self rules | P0 | T07 | Testing §6.4 create/list/get/update tests green |
-| T09 | `AttendanceSession` model + partial unique index | P0 | T06 | Index exists in tests |
+| T09 | `AttendanceSession` model + partial unique index, session test factory | P0 | T06 | Index exists in tests |
 | T10 | Check-in, check-out, `/attendance/me/current`, including the post-insert status re-check | P0 | T07, T09 | Testing §6.5 and **§6.6 concurrency** tests green |
 | T11 | Deactivate employee (transaction, open-session auto-close, tokenVersion++) | P0 | T08, T10 | Deactivation tests green |
 | T12 | Permission-matrix test suite covering all routes so far | P0 | T08, T10 | Matrix test green |

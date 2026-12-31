@@ -3,6 +3,8 @@ import mongoose from 'mongoose';
 export interface ConnectOptions {
   /** Build indexes automatically when models are compiled. Off in production (indexes are synced explicitly). */
   autoIndex: boolean;
+  /** Overrides the database name in the URI. Used by tests to give each test file its own database. */
+  dbName?: string;
 }
 
 const PING_TIMEOUT_MS = 2_000;
@@ -14,6 +16,7 @@ export async function connectDatabase(uri: string, options: ConnectOptions): Pro
   await mongoose.connect(uri, {
     autoIndex: options.autoIndex,
     serverSelectionTimeoutMS: 10_000,
+    ...(options.dbName === undefined ? {} : { dbName: options.dbName }),
   });
 }
 
