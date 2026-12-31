@@ -3,7 +3,8 @@
 import { APP_TIMEZONE } from '@/lib/config';
 import { useNow } from '@/lib/clock';
 import { elapsedSeconds, formatDuration, formatTime, formatWorkDate } from '@/lib/format';
-import type { AttendanceSessionDTO } from '@/lib/types';
+import Link from 'next/link';
+import type { AttendanceSessionDTO, EmployeeRefDTO } from '@/lib/types';
 import { SessionStatusBadge } from './SessionStatusBadge';
 
 /** Duration cell: stored duration when closed, live elapsed time while open. */
@@ -17,15 +18,17 @@ function DurationCell({ session }: { session: AttendanceSessionDTO }) {
   );
 }
 
+/** Sessions table. Admin lists pass sessions with an `employee` reference to show who it belongs to. */
 export function SessionsTable({
   sessions,
   showDate = true,
   emptyText = 'No sessions.',
 }: {
-  sessions: AttendanceSessionDTO[];
+  sessions: (AttendanceSessionDTO & { employee?: EmployeeRefDTO })[];
   showDate?: boolean;
   emptyText?: string;
 }) {
+  const showEmployee = sessions.some((s) => s.employee);
   if (sessions.length === 0) {
     return <p className="py-6 text-center text-sm text-slate-500">{emptyText}</p>;
   }
@@ -36,6 +39,7 @@ export function SessionsTable({
         <thead>
           <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
             {showDate && <th className="py-2 pr-4">Date</th>}
+            {showEmployee && <th className="py-2 pr-4">Employee</th>}
             <th className="py-2 pr-4">Check-in</th>
             <th className="py-2 pr-4">Check-out</th>
             <th className="py-2 pr-4">Duration</th>
@@ -47,6 +51,26 @@ export function SessionsTable({
             <tr key={s.id} className="text-slate-700">
               {showDate && (
                 <td className="whitespace-nowrap py-2 pr-4">{formatWorkDate(s.workDate)}</td>
+              )}
+              {showEmployee && (
+                <td className="py-2 pr-4">
+                  {s.employee ? (
+                    <Link
+                      href={`/admin/employees/${s.employee.id}`}
+                      className="font-medium text-slate-900 hover:text-amber-700"
+                    >
+                      {s.employee.fullName}
+                    </Link>
+                  ) : (
+                    '—'
+                  )}
+                  {s.employee && (
+                    <span className="ml-2 font-mono text-xs text-slate-500">
+                      {s.employee.employeeCode}
+                      {s.employee.status === 'INACTIVE' && ' · inactive'}
+                    </span>
+                  )}
+                </td>
               )}
               <td className="whitespace-nowrap py-2 pr-4 tabular-nums">
                 {formatTime(s.checkInAt, APP_TIMEZONE)}

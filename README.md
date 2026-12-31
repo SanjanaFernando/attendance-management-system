@@ -14,7 +14,13 @@ An internal tool where employees check in and out of work and administrators man
 
 It also has a `seed:admin` script.
 
-**Frontend (T15–T16).** A Next.js 16 app with sign-in, session restore, a signed-in shell, the employee dashboard (check-in/out with a live timer, today's sessions) and the attendance history page. Admin pages come next (T17–T18). Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
+**Frontend (T15–T19).** A Next.js 16 app with:
+- sign-in and session restore
+- the employee dashboard (check-in/out with a live timer, today's sessions) and attendance history
+- admin pages: employees (list, create, edit, deactivate), all attendance and the summary report
+- a role guard on admin pages, and security headers (CSP etc.)
+
+The security checklist was verified in T20 (`docs/05-security-design.md` §6). P1 items (reactivation, password changes, force-close, today overview) come next. Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
 
 ## Development setup
 

@@ -13,11 +13,13 @@ interface NavItem {
   roles: readonly Role[];
 }
 
-/** Navigation only; the API enforces access. More items arrive with their pages (T16, T17, T18). */
+/** Navigation only; the API enforces access. */
 const NAV: readonly NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', roles: ['EMPLOYEE', 'ADMIN'] },
   { href: '/attendance', label: 'My history', roles: ['EMPLOYEE', 'ADMIN'] },
-  { href: '/admin', label: 'Admin', roles: ['ADMIN'] },
+  { href: '/admin/employees', label: 'Employees', roles: ['ADMIN'] },
+  { href: '/admin/attendance', label: 'Attendance', roles: ['ADMIN'] },
+  { href: '/admin/reports', label: 'Reports', roles: ['ADMIN'] },
 ];
 
 /**

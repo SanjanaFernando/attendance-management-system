@@ -119,13 +119,13 @@ Organised by the OWASP API Security Top 10 (2023), plus a few web-specific items
 | T10 | **User enumeration** | Different errors or timings for unknown email vs wrong password vs inactive | One `INVALID_CREDENTIALS` response and a dummy-hash comparison |
 | T11 | **Stale privileges** | Deactivated or demoted user keeps using an old token | Per-request user lookup (status, role, tokenVersion) |
 | T12 | **JWT attacks** | `alg: none`, algorithm confusion, weak secret | Fixed algorithm list, secret length validated at startup, `exp` required |
-| T13 | **XSS** (frontend) | Token theft from `sessionStorage` | React auto-escaping, no `dangerouslySetInnerHTML`, CSP through Next.js headers (`default-src 'self'; connect-src <api>`), no third-party scripts |
+| T13 | **XSS** (frontend) | Token theft from `sessionStorage` | React auto-escaping, no `dangerouslySetInnerHTML`, no third-party scripts. CSP from `next.config.ts` (T19):<br>- `default-src 'self'`<br>- `connect-src 'self' <API origin>`, so stolen data can't be sent to other origins<br>- `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`<br><br>Inline scripts and styles are allowed (`'unsafe-inline'`): every page is prerendered as static HTML, and Next.js inlines hydration scripts. Nonce-based CSP would require rendering every page per request, which is incompatible with prerendering (Next.js CSP guide). This is an accepted trade-off. The experimental SRI mode is the path to a stricter policy later. |
 | T14 | **CSRF** | — | Not applicable: no cookies are used for auth. Revisit if ADR-004 switches to cookies. |
 | T15 | **CORS misconfiguration** | Any origin can call the API with credentials | `cors({ origin: allowList })` from `CORS_ORIGIN`. No wildcard. `credentials: false`. |
 | T16 | **Security misconfiguration** (API8) | Verbose errors, missing headers, `X-Powered-By` | `helmet()`, `app.disable('x-powered-by')`, generic 500s, no stack traces, env validated at startup |
 | T17 | **Secrets exposure** | Committing `.env` or logging the secret or tokens | `.gitignore`, `.env.example` only, a logger that never prints headers or bodies |
 | T18 | **Vulnerable dependencies** | Known CVEs | Minimal dependency list (see architecture §7), `npm audit` before submission, lockfiles committed |
-| T19 | **Clickjacking** | Frontend embedded in an iframe | `X-Frame-Options: DENY` / `frame-ancestors 'none'` |
+| T19 | **Clickjacking** | Frontend embedded in an iframe | `X-Frame-Options: DENY` and `frame-ancestors 'none'`, sent on every page (T19) |
 | T20 | **Admin lock-out** | Last admin deactivated or demoted | Last-admin guard plus the self-modification ban |
 
 ## 5. Known limitations (accepted for scope)
@@ -136,15 +136,25 @@ Organised by the OWASP API Security Top 10 (2023), plus a few web-specific items
 - The last-admin check has a theoretical race between two simultaneous admin operations (see database design §6.4).
 - `sessionStorage` tokens can be read by injected script. That risk is accepted given CSP and React escaping (ADR-004).
 
-## 6. Security checklist (verify before submission)
+## 6. Security checklist (verified in T20, 2026-12-31)
 
-- [ ] `.env` is git-ignored. `.env.example` has no real values.
-- [ ] Startup fails with a missing/short `JWT_SECRET` or invalid `MONGODB_URI`.
-- [ ] Every non-public route is covered by a 401 test (no token) and, if admin-only, a 403 test (employee token).
-- [ ] A test asserts that no response contains `passwordHash`.
-- [ ] A test asserts that the login error is identical for unknown email / wrong password / inactive user.
-- [ ] A test asserts that the login rate limit returns 429.
-- [ ] A concurrency test asserts exactly one open session.
-- [ ] A test asserts that a deactivated user's existing token gets 401.
-- [ ] `npm audit --omit=dev` reports no high or critical issues.
-- [ ] `helmet` headers are present (checked in one integration test).
+| | Item | Evidence |
+|:-:|---|---|
+| ✅ | `.env` is git-ignored. `.env.example` has no real values. | `git check-ignore` passes for `backend/.env` and `frontend/.env.local`. No commit has ever touched `backend/.env`. The only tracked env files are the two `.env.example` files, which hold placeholders (`<user>:<password>`, `replace-with-…`). A credential scan of tracked and untracked files found no connection strings with passwords and no JWTs. |
+| ✅ | Startup fails with a missing/short `JWT_SECRET` or invalid `MONGODB_URI`. | `tests/unit/config/env.test.ts` (missing and short secret, the placeholder secret, bad URI, secret never echoed). Also confirmed by running the server without env vars (T03). |
+| ✅ | Every non-public route has a 401 test, and admin-only routes a 403 test. | `tests/integration/permissions.matrix.test.ts`: 14 routes × {no token, employee, admin}. Its coverage test fails if a route has no row. Admin rows prove the 403 comes before validation. |
+| ✅ | No response contains `passwordHash`. | Every integration request goes through `api()` (`tests/helpers/api.ts`), which fails on a `passwordHash`/`tokenVersion` property or a bcrypt hash. The guard itself is tested in `tests/unit/helpers/leak-guard.test.ts`. |
+| ✅ | Login error identical for unknown email / wrong password / inactive user. | `tests/integration/auth/login.test.ts` ("returns the same 401 body …"). The live run against Atlas showed similar timing (bcrypt cost 12 on both paths). |
+| ✅ | Login rate limit returns 429. | `tests/integration/auth/rate-limit.test.ts`: per IP + email and per IP, with `Retry-After`. Changing the email's case doesn't bypass it. |
+| ✅ | Exactly one open session under concurrency. | `tests/integration/attendance/concurrency.test.ts` (10 parallel check-ins → 1×201 + 9×409) and `employees.deactivate.test.ts` (deactivation racing check-ins) |
+| ✅ | A deactivated user's existing token gets 401. | `tests/integration/auth/authenticate.test.ts` and `employees.deactivate.test.ts` ("rejects the user's existing token everywhere") |
+| ✅ | `npm audit --omit=dev` reports no high/critical issues. | `npm audit --omit=dev`: **0 vulnerabilities**. The full `npm audit`, including dev tooling, also reports 0. |
+| ✅ | `helmet` headers present. | `tests/integration/health.test.ts` ("sets helmet headers and hides x-powered-by") |
+| ✅ | Frontend security headers (added in T19) | `frontend/src/lib/security-headers.ts` + `tests/unit/security-headers.test.ts`. Verified on `next start`: CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, and no `X-Powered-By`, on static and dynamic routes. |
+
+Configuration checked (non-secret values only): `BCRYPT_COST=12`, `JWT_SECRET` 44 chars, `CORS_ORIGIN=http://localhost:3000` (allow-list, no wildcard).
+
+**Operational follow-ups outside the codebase:**
+- Rotate the Atlas database user password that was shared during setup.
+- Remove `SEED_ADMIN_PASSWORD` from `backend/.env` once the first admin exists.
+- Change the seeded admin's password after T22 adds the change-password endpoint.

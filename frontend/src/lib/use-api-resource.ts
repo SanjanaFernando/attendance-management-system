@@ -13,6 +13,21 @@ export interface ApiResource<T> {
   reload: () => void;
 }
 
+/**
+ * For filter forms: applies `next` as the new query, or reloads when it equals the current one.
+ * Without this, submitting unchanged filters keeps the same resource key and nothing is fetched,
+ * so the button appears to do nothing.
+ */
+export function applyQuery<Q>(
+  current: Q,
+  next: Q,
+  setQuery: (query: Q) => void,
+  reload: () => void,
+): void {
+  if (JSON.stringify(current) === JSON.stringify(next)) reload();
+  else setQuery(next);
+}
+
 interface Settled<T> {
   requestKey: string;
   data?: T;

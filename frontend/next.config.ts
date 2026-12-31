@@ -1,9 +1,15 @@
 import type { NextConfig } from 'next';
+import { securityHeaders } from './src/lib/security-headers';
+
+const headers = securityHeaders({
+  apiUrl: process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1',
+  isDev: process.env.NODE_ENV === 'development',
+});
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  poweredByHeader: false,
   turbopack: {
     rules: {
       '*.css': {
@@ -11,6 +17,9 @@ const nextConfig: NextConfig = {
         as: '*.css',
       },
     },
+  },
+  async headers() {
+    return [{ source: '/:path*', headers }];
   },
 };
 

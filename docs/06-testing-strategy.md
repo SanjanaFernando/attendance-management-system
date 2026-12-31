@@ -147,7 +147,22 @@ Today: counts and the `currentlyCheckedIn` list are correct. Inactive users are 
 - Helmet headers are present. `x-powered-by` is absent.
 - **Leak guard:** the `api(app)` Supertest wrapper used by all suites fails the test if any response body contains a `"passwordHash":` or `"tokenVersion":` **property** (at any depth) or a bcrypt hash value (`\$2[aby]\$\d{2}\$`). Field names are matched as JSON keys rather than bare words, so a validation error that echoes a key the client sent (`Unrecognized key: "tokenVersion"`) is not a false positive. The guard itself is unit-tested (`tests/unit/helpers/leak-guard.test.ts`).
 
-## 7. Frontend tests (light, P1)
+## 7. Frontend tests
+
+**In place (T15–T19), Vitest unit tests of plain TypeScript (no DOM):**
+
+| File | Covers |
+|---|---|
+| `api-client.test.ts` | URL/query building, bearer token, JSON bodies, envelopes, `ApiError` mapping (`NETWORK_ERROR`, `BAD_RESPONSE`), `Retry-After`, 401 → `onUnauthorized` only when a token was sent, abort |
+| `auth-store.test.ts` | Session restore via `/auth/me`, revoked token → anonymous, API down → `unreachable` and retry, login/logout, 401 mid-session ends the session |
+| `navigation.test.ts` | Role home pages, `safeNextPath` open-redirect guard, login error messages |
+| `format.test.ts`, `dates.test.ts` | Company-timezone display, work dates, durations, live clock, today/month start |
+| `today-summary.test.ts` | Worked-today totals with live time, and forgotten sessions from earlier days |
+| `employee-form.test.ts` | Client validation, create/patch bodies (changed fields only, `null` to clear), API error → field mapping |
+| `error-message.test.ts` | User-facing messages, never raw server text |
+| `security-headers.test.ts` | CSP directives (dev vs prod, HTTPS-only upgrade, API origin) and hardening headers |
+
+**Component tests (planned, T25):**
 
 | Component | Cases |
 |---|---|

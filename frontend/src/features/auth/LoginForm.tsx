@@ -7,16 +7,20 @@ import { useAuth } from './auth-context';
 import { loginErrorMessage } from './login-error-message';
 
 export function LoginForm() {
-  const { login } = useAuth();
+  const { login, status } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Stay busy while signed in, until the redirect away from /login happens. With cacheComponents,
+  // Next keeps this route's state alive (hidden) after navigating away, so the form must not rely on
+  // being unmounted: after logout it is shown again with whatever state it had.
+  const busy = submitting || status === 'authenticated';
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) return;
+    if (busy) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -27,6 +31,8 @@ export function LoginForm() {
       router.replace(next ?? homeFor(user.role));
     } catch (err) {
       setError(loginErrorMessage(err));
+    } finally {
+      // Never keep the password in the (possibly preserved) form once the attempt is over.
       setPassword('');
       setSubmitting(false);
     }
@@ -75,10 +81,10 @@ export function LoginForm() {
 
       <button
         type="submit"
-        disabled={submitting}
+        disabled={busy}
         className="w-full rounded-md bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
       >
-        {submitting ? 'Signing in…' : 'Sign in'}
+        {busy ? 'Signing in…' : 'Sign in'}
       </button>
     </form>
   );

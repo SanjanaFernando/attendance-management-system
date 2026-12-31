@@ -10,7 +10,7 @@ import { SessionsTable } from '@/features/attendance/SessionsTable';
 import { errorMessage } from '@/lib/error-message';
 import { formatWorkDate } from '@/lib/format';
 import type { SessionStatus } from '@/lib/types';
-import { useApiResource } from '@/lib/use-api-resource';
+import { applyQuery, useApiResource } from '@/lib/use-api-resource';
 
 const PAGE_SIZE = 20;
 
@@ -37,13 +37,18 @@ export default function AttendanceHistoryPage() {
       return;
     }
     setFormError(null);
-    setQuery({
-      from: from || undefined,
-      to: to || undefined,
-      status: status || undefined,
-      page: 1,
-      limit: PAGE_SIZE,
-    });
+    applyQuery(
+      query,
+      {
+        from: from || undefined,
+        to: to || undefined,
+        status: status || undefined,
+        page: 1,
+        limit: PAGE_SIZE,
+      },
+      setQuery,
+      history.reload,
+    );
   }
 
   function reset() {
@@ -51,7 +56,7 @@ export default function AttendanceHistoryPage() {
     setTo('');
     setStatus('');
     setFormError(null);
-    setQuery({ page: 1, limit: PAGE_SIZE });
+    applyQuery(query, { page: 1, limit: PAGE_SIZE }, setQuery, history.reload);
   }
 
   return (
