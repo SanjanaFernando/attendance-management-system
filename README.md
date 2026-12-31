@@ -6,7 +6,7 @@ An internal tool where employees check in and out of work and administrators man
 
 ## Status
 
-**Employee management.** The backend serves health, login (rate-limited), `/auth/me`, and admin-only employee endpoints (`GET/POST /employees`, `GET/PATCH /employees/:id`), and has a `seed:admin` script (T03–T08). Deactivation and attendance come next. Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
+**Attendance core.** The backend serves health, login (rate-limited), `/auth/me`, admin-only employee endpoints (`GET/POST /employees`, `GET/PATCH /employees/:id`), and check-in / check-out / current status (`/attendance/check-in`, `/attendance/check-out`, `/attendance/me/current`), and has a `seed:admin` script (T03–T10). Deactivation, history and reports come next. Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
 
 ## Development setup
 

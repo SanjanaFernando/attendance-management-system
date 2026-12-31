@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type { AppConfig } from './config/env.js';
+import { createAttendanceRouter } from './modules/attendance/attendance.routes.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
@@ -10,5 +11,6 @@ export function createApiRouter(config: AppConfig, apiPrefix: string): Router {
   router.use(healthRouter);
   router.use(createAuthRouter(config));
   router.use(createUsersRouter(config, apiPrefix));
+  router.use(createAttendanceRouter(config));
   return router;
 }

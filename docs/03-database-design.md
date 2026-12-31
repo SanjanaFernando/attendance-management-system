@@ -169,22 +169,28 @@ await AttendanceSession.create({
 ### 6.2 Check-out (atomic conditional update)
 
 ```ts
-const now = new Date();
+const now = clock.now();
 const session = await AttendanceSession.findOneAndUpdate(
   { employeeId: actorId, status: 'OPEN' },
-  [{ $set: {
-      status: 'CLOSED',
-      checkOutAt: now,
-      durationSeconds: { $floor: { $divide: [{ $subtract: [now, '$checkInAt'] }, 1000] } },
-      closeReason: 'EMPLOYEE',
-      closedBy: actorId,
-  } }],
-  { new: true },
+  [
+    { $set: {
+        status: 'CLOSED',
+        checkOutAt: { $max: [now, '$checkInAt'] },
+        closeReason: 'EMPLOYEE',
+        closedBy: actorId,
+    } },
+    { $set: {
+        durationSeconds: { $floor: { $divide: [{ $subtract: ['$checkOutAt', '$checkInAt'] }, 1000] } },
+    } },
+  ],
+  { returnDocument: 'after', updatePipeline: true }, // Mongoose 9 requires opting in to pipelines
 );
 // null → AppError(NO_OPEN_SESSION)
 ```
 
-The aggregation-pipeline update computes the duration from the stored `checkInAt` in the same atomic step, so no read-modify-write race is possible.
+The aggregation-pipeline update computes the duration from the stored `checkInAt` in the same atomic step, so no read-modify-write race is possible. This is `closeOpenSession()` in `attendance.service.ts`, shared by check-out, force-close and deactivation.
+
+**`checkOutAt` is clamped to `checkInAt`.** The concurrency tests found that a check-out can read the clock a few milliseconds *before* a concurrent check-in reads it, yet its update runs *after* the insert lands. Without the clamp, that session would end before it began. Such a race now produces a valid zero-length session (EC-07). Both instants still come from the app server's clock. MongoDB's `$$NOW` is deliberately not used, so the database server's clock and the app server's clock are never mixed.
 
 ### 6.3 Deactivation
 
@@ -192,7 +198,11 @@ The aggregation-pipeline update computes the duration from the stored `checkInAt
 2. `users.updateOne({ _id, status: 'ACTIVE' }, { status: 'INACTIVE', deactivatedAt: now, deactivatedBy: actor, $inc: { tokenVersion: 1 } })`.
 3. Close any open session with the 6.2 pattern (`closeReason: 'DEACTIVATION'`, `closedBy: actor`).
 
-Steps 2–3 run inside a **transaction** when the deployment supports it (Atlas replica sets do, and so does `MongoMemoryReplSet` in tests). If a transaction is not possible, the order (deactivate first, then close) is still safe: once inactive, the user can't open a new session, and step 3 is idempotent, so a retry completes it.
+Steps 2–3 run **in this order, without a transaction** (revised during T10). Together with the check-in race guard (§6.1) this covers every interleaving:
+- A check-in that inserts **before** step 3 is closed by step 3.
+- A check-in that inserts **after** step 2 then re-reads the user, sees `INACTIVE` and closes its own session.
+
+A transaction would *open* a gap: a check-in could insert while the transaction is in progress (invisible to its step 3), then read the pre-commit `ACTIVE` status and return success, leaving an inactive user with an open session. Step 3 is idempotent (`closeOpenSession` returns `null` if nothing is open), so retrying a deactivation that failed between the steps completes it.
 
 ### 6.4 Last-admin guard
 

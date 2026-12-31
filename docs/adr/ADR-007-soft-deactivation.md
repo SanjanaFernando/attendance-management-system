@@ -14,6 +14,8 @@ CLAUDE.md requires attendance history to be kept after deactivation. Deleting a 
 - Inactive users can't log in, and their existing tokens are rejected. Their email and employee code **stay reserved**.
 - Reactivation is allowed and keeps history.
 
+**Amendment (2026-12-31, during T10):** the deactivation steps run **sequentially without a transaction**: set `INACTIVE` first, then close open sessions. Combined with the check-in race guard, that order covers every interleaving with a concurrent check-in. A transaction would leave a gap (see `docs/03-database-design.md` §6.3).
+
 ## Consequences
 
 - Reports for past periods stay complete and keep showing former employees, marked `INACTIVE`.

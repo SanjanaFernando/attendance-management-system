@@ -323,7 +323,7 @@ Errors: `401`, `409 NO_OPEN_SESSION`.
 
 `200 { "data": { "openSession": AttendanceSessionDTO | null, "today": { "workDate": "2026-03-02", "sessions": 2, "totalSeconds": 14295 } } }`
 
-`today.totalSeconds` counts closed sessions only. The UI adds live elapsed time for the open session.
+`today.sessions` counts all of today's sessions (open and closed). `today.totalSeconds` counts closed sessions only, and the UI adds live elapsed time for the open session. `openSession` may have started on an earlier work date (forgotten check-out, EC-08). In that case it does not appear in `today`. Query parameters → `400`.
 
 ### 3.15 `GET /attendance/me`
 
