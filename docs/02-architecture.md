@@ -137,7 +137,8 @@ backend/
 │   │   ├── clock.ts              clock.now(): single source of server time (stubbable in tests)
 │   │   ├── time.ts               toWorkDate(date, tz), duration helpers
 │   │   ├── validation.ts         shared Zod schemas (objectId, idParams, emptyBody, email, employeeCode, fullName, password policy)
-│   │   ├── pagination.ts         page/limit → skip/limit + meta
+│   │   ├── pagination.ts         page/limit query shape → skip/limit + meta
+│   │   ├── regex.ts              escapeRegex for user-supplied search terms
 │   │   └── async-handler.ts      wraps async controllers (Express 5 makes this optional)
 │   ├── middleware/
 │   │   ├── authenticate.ts

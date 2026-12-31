@@ -143,7 +143,7 @@ Today: counts and the `currentlyCheckedIn` list are correct. Inactive users are 
 - Unknown route → 404 envelope. Malformed JSON → 400 `INVALID_JSON`. Body over 10 kB → 413.
 - Every error response matches the envelope schema, including `requestId`.
 - Helmet headers are present. `x-powered-by` is absent.
-- **Leak guard:** the `api(app)` Supertest wrapper used by all suites fails the test if any response body contains `passwordHash`, `tokenVersion` or a bcrypt hash (`\$2[aby]\$\d{2}\$`). The guard itself is unit-tested (`tests/unit/helpers/leak-guard.test.ts`).
+- **Leak guard:** the `api(app)` Supertest wrapper used by all suites fails the test if any response body contains a `"passwordHash":` or `"tokenVersion":` **property** (at any depth) or a bcrypt hash value (`\$2[aby]\$\d{2}\$`). Field names are matched as JSON keys rather than bare words, so a validation error that echoes a key the client sent (`Unrecognized key: "tokenVersion"`) is not a false positive. The guard itself is unit-tested (`tests/unit/helpers/leak-guard.test.ts`).
 
 ## 7. Frontend tests (light, P1)
 

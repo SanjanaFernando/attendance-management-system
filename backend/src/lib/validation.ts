@@ -42,6 +42,25 @@ export const employeeCodeSchema = z
   .toUpperCase()
   .regex(/^[A-Z0-9-]{3,20}$/, 'must be 3–20 characters: letters, digits or hyphens');
 
+/** "YYYY-MM-DD" → Date at 00:00 UTC. Only call on a value that passed calendarDateSchema. */
+export const calendarDateToUtc = (s: string): Date => new Date(`${s}T00:00:00.000Z`);
+
+/**
+ * A real calendar date as "YYYY-MM-DD" (stays a string). Rejects impossible dates such as 2026-02-30,
+ * which JavaScript would otherwise roll over to March, and years outside 1900–2100.
+ */
+export const calendarDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date in YYYY-MM-DD format')
+  .refine((s) => {
+    const d = calendarDateToUtc(s);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  }, 'must be a real calendar date')
+  .refine((s) => {
+    const year = Number(s.slice(0, 4));
+    return year >= 1900 && year <= 2100;
+  }, 'must be between 1900 and 2100');
+
 export const fullNameSchema = z
   .string()
   .trim()

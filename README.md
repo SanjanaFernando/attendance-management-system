@@ -6,7 +6,7 @@ An internal tool where employees check in and out of work and administrators man
 
 ## Status
 
-**Authentication.** The backend serves `GET /api/v1/health`, `POST /api/v1/auth/login` (rate-limited) and `GET /api/v1/auth/me`, and has a `seed:admin` script for the first admin (T03–T07). Employee and attendance features come next. Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
+**Employee management.** The backend serves health, login (rate-limited), `/auth/me`, and admin-only employee endpoints (`GET/POST /employees`, `GET/PATCH /employees/:id`), and has a `seed:admin` script (T03–T08). Deactivation and attendance come next. Progress is tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
 
 ## Development setup
 

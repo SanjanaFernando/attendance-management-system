@@ -220,12 +220,14 @@ Query:
 
 | Param | Rules |
 |---|---|
-| `search` | optional, 1–100 chars. Case-insensitive prefix/contains match on name, email, code (regex-escaped). |
+| `search` | optional, 1–100 chars. Case-insensitive **contains** match on name, email or code. The input is regex-escaped, so `.*` or `(` match literally. |
 | `status` | optional `ACTIVE` \| `INACTIVE` (default: all) |
 | `role` | optional `ADMIN` \| `EMPLOYEE` |
 | `department` | optional, exact match |
-| `sort` | optional `employeeCode` \| `fullName` \| `createdAt`, prefix `-` for desc. Default `employeeCode`. |
+| `sort` | optional `employeeCode` \| `fullName` \| `createdAt`, prefix `-` for desc. Default `employeeCode`. `_id` is always added as a tiebreaker, so pages never overlap or skip rows. |
 | `page`, `limit` | see §2.2 |
+
+Inactive employees are included unless `status` is given. Unknown or repeated query parameters → `400`.
 
 `200 { "data": UserDTO[], "meta": {…} }`. Errors: `400`, `401`, `403`.
 
@@ -249,7 +251,7 @@ Request:
 }
 ```
 
-`role` defaults to `EMPLOYEE`. `department`, `designation`, `phone` and `joinedOn` are optional. `password` follows the §3.4 policy.
+`role` defaults to `EMPLOYEE`. `department`, `designation`, `phone` and `joinedOn` are optional (omit them rather than sending empty strings). `password` follows the §3.4 policy. `joinedOn` must be a real calendar date (`2026-02-30` → 400). `status` is always `ACTIVE` on create, and any other key → 400.
 
 `201 { "data": UserDTO }`, with a `Location: /api/v1/employees/{id}` header.
 
@@ -273,6 +275,8 @@ Partial update. At least one field is required. Allowed fields: `fullName`, `ema
 ```
 
 `200 { "data": UserDTO }`. Errors: `400`, `401`, `403`, `404`, `409 DUPLICATE_EMAIL`, `409 CANNOT_MODIFY_SELF` (demoting self), `409 LAST_ADMIN`.
+
+An admin may update their own profile fields but not their own role. Because the caller is always an active admin, `LAST_ADMIN` can only occur when two admins act at the same moment. The guard is kept as a safety net.
 
 ---
 

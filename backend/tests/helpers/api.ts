@@ -3,11 +3,13 @@ import request from 'supertest';
 
 /**
  * Things that must never appear in any API response (docs/05-security-design.md, T3).
- * Checked on the raw response text, so nested or renamed objects are caught too.
+ * Checked on the raw response text, so nested objects are caught too.
+ * Fields are matched as JSON property names (`"passwordHash":`), not as bare words, so a validation
+ * error that echoes a key the client sent (`Unrecognized key: "tokenVersion"`) is not a false positive.
  */
 const SENSITIVE_PATTERNS: readonly (readonly [label: string, pattern: RegExp])[] = [
-  ['passwordHash field', /passwordHash/i],
-  ['tokenVersion field', /tokenVersion/i],
+  ['passwordHash field', /"passwordHash"\s*:/i],
+  ['tokenVersion field', /"tokenVersion"\s*:/i],
   ['bcrypt hash', /\$2[aby]\$\d{2}\$/],
 ];
 

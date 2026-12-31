@@ -7,18 +7,22 @@ describe('findSensitiveData', () => {
     ['{"passwordHash":"x"}', 'passwordHash field'],
     ['{"user":{"PasswordHash":"x"}}', 'passwordHash field'],
     ['{"tokenVersion":3}', 'tokenVersion field'],
+    ['{"a":[{"tokenVersion" : 0}]}', 'tokenVersion field'],
     ['{"value":"$2b$12$abcdefghijklmnopqrstuv"}', 'bcrypt hash'],
     ['{"value":"$2a$10$xyz"}', 'bcrypt hash'],
   ])('detects %s', (text, label) => {
     expect(findSensitiveData(text)).toContain(label);
   });
 
-  it.each(['{"data":{"id":"1","email":"a@b.co"}}', '', '{"price":"$20"}'])(
-    'passes clean output (%j)',
-    (text) => {
-      expect(findSensitiveData(text)).toEqual([]);
-    },
-  );
+  it.each([
+    '{"data":{"id":"1","email":"a@b.co"}}',
+    '',
+    '{"price":"$20"}',
+    // A validation error echoing a key the client sent is not a leak:
+    '{"error":{"details":[{"path":"body","message":"Unrecognized key: \\"tokenVersion\\""}]}}',
+  ])('passes clean output (%j)', (text) => {
+    expect(findSensitiveData(text)).toEqual([]);
+  });
 });
 
 describe('assertNoSensitiveData', () => {
