@@ -138,7 +138,7 @@ curl http://localhost:4000/api/v1/health
 
 Every endpoint is documented in [docs/04-api-specification.md](docs/04-api-specification.md). The backend logs one line per request: method, path, status, duration and request id. Passwords and tokens are never logged.
 
-A Postman collection covering every endpoint is in [docs/postman/](docs/postman/). In Postman, choose **Import** and add both `LessTaxi-HR-Attendance.postman_collection.json` and `LessTaxi-Local.postman_environment.json`. Select the **LessTaxi Local** environment, fill in the admin and employee credentials, then run the two **Auth → Login** requests. They save the tokens for every other request. If the API changes, regenerate the files with `node docs/postman/build-collection.mjs`.
+A Postman collection covering every endpoint is in [docs/postman/](docs/postman/). In Postman, choose **Import** and add `LessTaxi-HR-Attendance.postman_collection.json` and the two environment files: `LessTaxi-Local.postman_environment.json` (localhost) and `LessTaxi-Production.postman_environment.json` (the Render deployment). Select **LessTaxi Local** or **LessTaxi Production**, fill in the admin and employee credentials, then run the two **Auth → Login** requests. They save the tokens for every other request. If the API changes, regenerate the files with `node docs/postman/build-collection.mjs`.
 
 ## Testing and quality checks
 

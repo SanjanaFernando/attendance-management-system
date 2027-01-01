@@ -289,10 +289,10 @@ const collection = {
 
 const envVar = (key, value = '', type = 'default') => ({ key, value, type, enabled: true });
 
-const environment = {
-  name: 'LessTaxi Local',
+const environment = (name, baseUrl) => ({
+  name,
   values: [
-    envVar('baseUrl', 'http://localhost:4000/api/v1'),
+    envVar('baseUrl', baseUrl),
     envVar('adminEmail'),
     envVar('adminPassword', '', 'secret'),
     envVar('employeeEmail'),
@@ -303,14 +303,20 @@ const environment = {
     envVar('sessionId'),
   ],
   _postman_variable_scope: 'environment',
-};
+});
 
 writeFileSync(
   join(here, 'LessTaxi-HR-Attendance.postman_collection.json'),
   JSON.stringify(collection, null, 2) + '\n',
 );
-writeFileSync(
-  join(here, 'LessTaxi-Local.postman_environment.json'),
-  JSON.stringify(environment, null, 2) + '\n',
-);
-console.log('Wrote collection and environment.');
+const environments = {
+  'LessTaxi-Local.postman_environment.json': environment('LessTaxi Local', 'http://localhost:4000/api/v1'),
+  'LessTaxi-Production.postman_environment.json': environment(
+    'LessTaxi Production',
+    'https://lesstaxi-api.onrender.com/api/v1',
+  ),
+};
+for (const [file, env] of Object.entries(environments)) {
+  writeFileSync(join(here, file), JSON.stringify(env, null, 2) + '\n');
+}
+console.log('Wrote collection and environments.');
