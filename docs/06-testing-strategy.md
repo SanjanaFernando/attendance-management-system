@@ -1,6 +1,6 @@
 # 06 — Testing Strategy
 
-> **Status:** v1.0, matches the test suites as of T21. Related ADR: [ADR-008](adr/ADR-008-testing-stack.md).
+> **Status:** v1.1, matches the test suites as of T28. Related ADR: [ADR-008](adr/ADR-008-testing-stack.md).
 
 ## 1. Goals
 
@@ -182,6 +182,19 @@ Components render inside the real `AuthProvider` with an injected `AuthStore` wh
 | `ResetPasswordSection` | Policy enforced before calling the API. 204 → success message, field cleared. API errors shown. |
 | `TodayOverview` | Counts and the checked-in list (oldest first, "Open too long", earlier-day sessions). Force-close after confirmation, then reload. Cancel sends nothing. 409 explained. Empty state. |
 | `useAutoRefresh` | Refreshes on each interval while the tab is visible. Pauses while hidden and refreshes at once when shown again. Stops after unmount. |
+
+## 7a. Browser smoke test (Playwright, T28)
+
+`frontend/e2e/smoke.spec.ts`, run with `npm run test:e2e`:
+
+| Test | Asserts |
+|---|---|
+| Wrong password | Error alert shown, still on `/login` |
+| Login → check-in → check-out | Lands on `/dashboard`, the card goes *Not checked in → Checked in → Not checked in*, and after a reload *Sessions today* is 1 (so the state came from the server) |
+
+`frontend/playwright.config.ts` starts two servers. `backend/scripts/e2e-server.ts` serves the API on :4100 with a fresh `MongoMemoryReplSet` and one seeded employee. A production build of the web app (`next build` into `.next-e2e`, then `next start`) serves on :3100. The test runs in Chromium only, with one worker. Nothing is shared with the dev setup (ports 3000/4000, `.env`, `.next`).
+
+Demo data (`seed:demo`, T27) is covered by `backend/tests/integration/demo/seed-demo.test.ts`: it creates users and sessions, the sessions are valid, don't overlap and aren't in the future, a second run is idempotent, the script refuses production, and it refuses to touch a non-demo user holding a demo code.
 
 ## 8. Manual E2E checklist (before submission)
 

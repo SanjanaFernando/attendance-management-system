@@ -134,6 +134,7 @@ Organised by the OWASP API Security Top 10 (2023), plus a few web-specific items
 ## 5. Known limitations (accepted for scope)
 
 - The in-memory rate limiter is per process and resets on restart. A Redis store would be needed for multiple instances.
+- Behind a reverse proxy (e.g. Render), the limiter keys on the client IP only if `TRUST_PROXY` is set to the number of proxy hops (T29). Otherwise every client shares the proxy's IP. The default `0` ignores `X-Forwarded-For` entirely, so a client can't spoof its IP to escape the limit when no proxy is in front. Both cases are tested in `tests/integration/auth/rate-limit.test.ts`.
 - Tokens are not bound to a device. There are no refresh tokens and no "log out everywhere" button (a password change does achieve it).
 - No MFA, no account lockout. Rate limiting is the brute-force control.
 - The last-admin check has a theoretical race between two simultaneous admin operations (see database design §6.4).

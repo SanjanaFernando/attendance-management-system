@@ -1,6 +1,6 @@
 # 07 — Implementation Tasks
 
-> **Status:** v1.1. All P0 tasks are done except T01 (see the Status column). P1 tasks T22–T25 and the P2 CSV export (T26) are done. Each task is a small, separately reviewable step (CLAUDE.md: never implement the whole application in one step). Work through the tasks in order. Every task ends with its tests run and a report of files changed, tests run and open issues.
+> **Status:** v1.2. All P0 tasks are done except T01 (see the Status column). All P1 tasks (T22–T25) and P2 tasks T26–T28 are done. T29 is ready to deploy by hand. Each task is a small, separately reviewable step (CLAUDE.md: never implement the whole application in one step). Work through the tasks in order. Every task ends with its tests run and a report of files changed, tests run and open issues.
 
 **Priority:** **P0** = required, **P1** = should have, **P2** = optional. Finish all P0 tasks before starting P1 work.
 
@@ -31,12 +31,12 @@
 | T21 | README: setup, env, seed, run, test, known limitations. Docs synced with the implementation. | P0 | T20 | Fresh-clone run-through works | ✅ |
 | T22 | Reactivate, admin reset-password, change own password (API) | P1 | T11 | Related tests green | ✅ |
 | T23 | Force-close session, `GET /reports/today` (API) | P1 | T14 | Tests green | ✅ |
-| T24 | Change-password page, reset-password and reactivate actions, today overview widget, responsive polish | P1 | T22, T23 | Manual check | ✅ code, build and component tests. ⏳ manual browser check not yet done. |
+| T24 | Change-password page, reset-password and reactivate actions, today overview widget, responsive polish | P1 | T22, T23 | Manual check | ✅ |
 | T25 | Frontend component tests (testing §7) | P1 | T16–T19 | Tests green | ✅ |
 | T26 | CSV export of the summary report | P2 | T14 | Tests green | ✅ |
-| T27 | `seed:demo` script with sample employees and sessions | P2 | T10 | Script runs idempotently | |
-| T28 | Playwright smoke test (login → check-in → check-out) | P2 | T16 | Test green | |
-| T29 | Deployment (e.g. Vercel + Render + Atlas) | P2 | T21 | App reachable. ADR-004 revisited. | |
+| T27 | `seed:demo` script with sample employees and sessions | P2 | T10 | Script runs idempotently | ✅ |
+| T28 | Playwright smoke test (login → check-in → check-out) | P2 | T16 | Test green | ✅ |
+| T29 | Deployment (e.g. Vercel + Render + Atlas) | P2 | T21 | App reachable. ADR-004 revisited. | ✅ deployment guide (`08-deployment.md`), `TRUST_PROXY` support, ADR-004 revisited. ⏳ the live deployment is done by hand in the provider websites. |
 
 ## Dependency overview
 

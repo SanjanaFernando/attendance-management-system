@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { durationSeconds, toLocalDateTime, toWorkDate } from '../../../src/lib/time.js';
+import {
+  addDays,
+  dayOfWeek,
+  durationSeconds,
+  toLocalDateTime,
+  toWorkDate,
+  zonedTimeToInstant,
+} from '../../../src/lib/time.js';
 
 describe('toWorkDate (BR-08, ADR-006)', () => {
   it.each([
@@ -87,5 +94,37 @@ describe('toLocalDateTime', () => {
 
   it('rejects an invalid Date', () => {
     expect(() => toLocalDateTime(new Date('nope'), 'UTC')).toThrow(RangeError);
+  });
+});
+
+describe('zonedTimeToInstant', () => {
+  it.each([
+    ['2026-03-02', 9, 0, 'Asia/Kolkata', '2026-03-02T03:30:00.000Z'],
+    ['2026-03-02', 0, 15, 'Asia/Kolkata', '2026-03-01T18:45:00.000Z'],
+    ['2026-03-02', 9, 0, 'UTC', '2026-03-02T09:00:00.000Z'],
+    // Europe/London: GMT in winter, BST (UTC+1) in summer.
+    ['2026-01-15', 9, 0, 'Europe/London', '2026-01-15T09:00:00.000Z'],
+    ['2026-07-01', 9, 0, 'Europe/London', '2026-07-01T08:00:00.000Z'],
+    // Day after spring-forward and day of fall-back.
+    ['2026-03-29', 9, 0, 'Europe/London', '2026-03-29T08:00:00.000Z'],
+    ['2026-10-25', 9, 0, 'Europe/London', '2026-10-25T09:00:00.000Z'],
+    ['2026-07-01', 9, 0, 'America/New_York', '2026-07-01T13:00:00.000Z'],
+  ])('%s %i:%i in %s -> %s', (date, h, m, tz, expected) => {
+    const instant = zonedTimeToInstant(date, h, m, tz);
+    expect(instant.toISOString()).toBe(expected);
+    expect(toWorkDate(instant, tz)).toBe(date);
+  });
+});
+
+describe('addDays and dayOfWeek', () => {
+  it('crosses month and year boundaries', () => {
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+    expect(addDays('2024-03-01', -1)).toBe('2024-02-29');
+  });
+
+  it('returns the weekday, 0 = Sunday', () => {
+    expect(dayOfWeek('2027-01-01')).toBe(5); // Friday
+    expect(dayOfWeek('2027-01-03')).toBe(0); // Sunday
   });
 });

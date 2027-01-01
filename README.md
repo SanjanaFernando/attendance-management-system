@@ -16,6 +16,7 @@ An internal tool for LessTaxi:
 - [Configuration reference](#configuration-reference)
 - [Project structure](#project-structure)
 - [Known limitations](#known-limitations)
+- [Deployment](#deployment)
 - [Troubleshooting](#troubleshooting)
 - [Documentation](#documentation)
 
@@ -98,6 +99,8 @@ npm run seed:admin -w backend
 
 It prints `Admin created: …`. Run it again and it does nothing, because an active admin already exists. After this, **remove `SEED_ADMIN_PASSWORD` from `backend/.env`**. It is only read by this script. Once signed in, change the seeded password under **Password** in the top navigation.
 
+**Optional: sample data.** To try the app with realistic data, set `SEED_DEMO_PASSWORD` in `backend/.env` and run `npm run seed:demo -w backend`. It adds 8 sample employees (`*@demo.lesstaxi.example`, one of them deactivated) with two weeks of weekday sessions, some people checked in now, and one forgotten check-out that is flagged *Open too long*. Running it again changes nothing. It refuses to run with `NODE_ENV=production`.
+
 **4. (Optional) Configure the frontend.** By default the frontend calls `http://localhost:4000/api/v1` and shows times in `Asia/Kolkata`. To change either, copy `frontend/.env.example` to `frontend/.env.local` and edit it. See [Configuration reference](#configuration-reference).
 
 ## Running the app
@@ -145,6 +148,9 @@ Every endpoint is documented in [docs/04-api-specification.md](docs/04-api-speci
 | `npm run typecheck` | TypeScript strict type check for both apps |
 | `npm run format:check` / `npm run format` | Prettier check / fix |
 | `npm run build` | Compiles both apps |
+| `npm run test:e2e` | Playwright browser smoke test: login → check-in → check-out (see below) |
+
+**Browser smoke test (Playwright).** Run `npx playwright install chromium` once (it downloads a browser of about 150 MB), then `npm run test:e2e`. The test starts its own stack: an API on port 4100 with a throwaway in-memory database and seeded test employee, and a production build of the web app on port 3100 (built into `frontend/.next-e2e`). It never touches your `.env`, your database or a running dev server.
 
 **No Atlas or `.env` is needed for tests.** The backend tests start an in-memory MongoDB replica set through `mongodb-memory-server`. The first run downloads a `mongod` binary of about 100 MB, which is cached afterwards.
 
@@ -175,7 +181,9 @@ What the tests cover is described in [docs/06-testing-strategy.md](docs/06-testi
 | `MAX_SESSION_HOURS` | | `16` | Open sessions older than this are flagged "Open too long" in reports |
 | `LOGIN_RATE_LIMIT_MAX` | | `5` | Failed logins allowed per IP and email per window. The per-IP limit is 10 times this. |
 | `LOGIN_RATE_LIMIT_WINDOW_MIN` | | `15` | Rate-limit window in minutes |
+| `TRUST_PROXY` | | `0` | Number of reverse proxies in front of the API, so the rate limiter sees real client IPs. Keep `0` locally. Use `1` on Render. |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_CODE`, `SEED_ADMIN_NAME` | seed only | – | Used only by `npm run seed:admin` |
+| `SEED_DEMO_PASSWORD` | demo seed only | – | Shared password for the sample users from `npm run seed:demo` |
 
 ### Frontend (`frontend/.env.local`, optional)
 
@@ -202,11 +210,12 @@ What the tests cover is described in [docs/06-testing-strategy.md](docs/06-testi
 │   │   │   ├── auth/
 │   │   │   ├── users/       employees (admin) and the admin seed
 │   │   │   ├── attendance/
-│   │   │   └── reports/
+│   │   │   ├── reports/
+│   │   │   └── demo/        sample data for seed:demo
 │   │   ├── app.ts           createApp(config): the Express app, used by the server and tests
 │   │   ├── routes.ts        mounts every module under /api/v1
 │   │   └── server.ts        entry point: env → DB → indexes → listen
-│   ├── scripts/seed-admin.ts
+│   ├── scripts/             seed-admin, seed-demo (sample data), e2e-server (for Playwright)
 │   └── tests/               unit/ and integration/ (Vitest + Supertest + in-memory MongoDB)
 ├── frontend/                Next.js app
 │   ├── src/
@@ -214,7 +223,8 @@ What the tests cover is described in [docs/06-testing-strategy.md](docs/06-testi
 │   │   ├── features/        auth, attendance, employees, admin (components and API calls)
 │   │   ├── components/      shared UI (Button, Alert, Field, Pagination…)
 │   │   └── lib/             api-client, types, formatting, dates, security headers
-│   └── tests/unit/
+│   ├── tests/               unit/ and components/ (Vitest)
+│   └── e2e/                 Playwright smoke test
 └── docs/                    requirements, architecture, database, API, security, testing, tasks, ADRs
 ```
 
@@ -225,11 +235,9 @@ Conventions:
 
 ## Known limitations
 
-All required (P0) tasks and the P1 tasks T22–T25 are done, plus the P2 CSV export (T26). These are the known gaps; the planned follow-ups are tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
+All required (P0) and P1 tasks are done, plus the P2 tasks T26–T28 (CSV export, demo data, browser smoke test). The deployment guide (T29) is written. These are the known gaps; the planned follow-ups are tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
 
 **Not built yet (planned):**
-- A demo data script (T27) and browser end-to-end tests (T28).
-- **Local only.** No deployment setup yet (T29).
 - **No forced password change.** After an admin reset, the admin asks the employee to change the temporary password, but the app doesn't enforce it (A-13).
 
 **By design:**
@@ -245,6 +253,10 @@ All required (P0) tasks and the P1 tasks T22–T25 are done, plus the P2 CSV exp
 
 **Assumptions:**
 - **The requirements are built on assumptions.** The original assignment brief isn't in the repository (T01). The assumptions are listed in [docs/01-requirements.md](docs/01-requirements.md) §7.
+
+## Deployment
+
+The app deploys through the provider websites, with no CLI needed: **MongoDB Atlas** (database), **Render** (API) and **Vercel** (web app). The step-by-step guide, including the environment variables for each service and the first-admin clean-up, is in [docs/08-deployment.md](docs/08-deployment.md).
 
 ## Troubleshooting
 
@@ -271,4 +283,5 @@ All required (P0) tasks and the P1 tasks T22–T25 are done, plus the P2 CSV exp
 | [05 Security design](docs/05-security-design.md) | Auth flows, authorization model, threat model, verified checklist |
 | [06 Testing strategy](docs/06-testing-strategy.md) | Test pyramid, tooling, test catalogue including concurrency |
 | [07 Implementation tasks](docs/07-implementation-roadmap.md) | Task list with priorities, dependencies and status |
+| [08 Deployment](docs/08-deployment.md) | Step-by-step Atlas + Render + Vercel deployment through the websites |
 | [ADRs](docs/adr/README.md) | Architecture decision records |

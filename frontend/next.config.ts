@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  // The Playwright smoke test (T28) builds into its own folder so it never overwrites .next.
+  distDir: process.env.NEXT_DIST_DIR ?? '.next',
   turbopack: {
     rules: {
       '*.css': {

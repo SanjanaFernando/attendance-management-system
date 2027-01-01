@@ -30,6 +30,7 @@ describe('parseEnv', () => {
       MAX_SESSION_HOURS: 16,
       LOGIN_RATE_LIMIT_MAX: 5,
       LOGIN_RATE_LIMIT_WINDOW_MIN: 15,
+      TRUST_PROXY: 0,
       CORS_ORIGIN: ['http://localhost:3000'],
     });
   });

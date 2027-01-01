@@ -14,6 +14,8 @@ JWT is required. Two concerns pull in different directions: (1) deactivated user
 - `authenticate` **loads the user on every request** and rejects the token if the user is missing or `INACTIVE`, or if `tokenVersion !== tv`. The role used for authorization comes from the DB.
 - Password change, admin password reset and deactivation increment `tokenVersion`.
 
+**Amendment (2027-01-01, T29, revisited after choosing the deployment target):** the deployment (docs/08-deployment.md) serves the web app from `*.vercel.app` and the API from `*.onrender.com`. Both are on the Public Suffix List, so the two apps are **different sites**. An httpOnly cookie would need `SameSite=None` plus CSRF tokens, which is the cost this ADR avoided. **The bearer-token decision stands.** If both apps later move under one registrable domain (e.g. `app.example.com` and `api.example.com`), the httpOnly-cookie upgrade under *Alternatives* becomes cheap and should be reconsidered.
+
 ## Consequences
 
 - Immediate revocation and role changes for the cost of one indexed read per request.

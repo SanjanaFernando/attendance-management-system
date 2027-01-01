@@ -93,3 +93,34 @@ describe('login rate limiting (FR-AUTH-05)', () => {
     expect(res.headers['ratelimit']).toBeDefined();
   });
 });
+
+describe('TRUST_PROXY (deployment behind a reverse proxy, T29)', () => {
+  const appWith = (trustProxy: string) =>
+    createApp(testConfig({ LOGIN_RATE_LIMIT_MAX: String(MAX), TRUST_PROXY: trustProxy }));
+  const loginFrom = (app: ReturnType<typeof appWith>, ip: string) =>
+    api(app)
+      .post('/api/v1/auth/login')
+      .set('X-Forwarded-For', ip)
+      .send({ email: 'victim@lesstaxi.test', password: 'Wrong-pass-1' });
+
+  it('with TRUST_PROXY=1, limits each forwarded client IP separately', async () => {
+    const app = appWith('1');
+    await createUser({ email: 'victim@lesstaxi.test' });
+    for (let i = 0; i < MAX; i += 1) await loginFrom(app, '203.0.113.10');
+
+    expect((await loginFrom(app, '203.0.113.10')).status).toBe(429);
+    expect((await loginFrom(app, '203.0.113.20')).status).toBe(401);
+  });
+
+  it('with TRUST_PROXY=0 (default), ignores a client-sent X-Forwarded-For (no spoofed bypass)', async () => {
+    const app = appWith('0');
+    await createUser({ email: 'victim@lesstaxi.test' });
+    for (let i = 0; i < MAX; i += 1) await loginFrom(app, `203.0.113.${i + 1}`);
+
+    expect((await loginFrom(app, '203.0.113.99')).status).toBe(429);
+  });
+
+  it('rejects an out-of-range TRUST_PROXY', () => {
+    expect(() => testConfig({ TRUST_PROXY: '-1' })).toThrow(/TRUST_PROXY/);
+  });
+});

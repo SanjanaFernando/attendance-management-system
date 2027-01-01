@@ -1,6 +1,6 @@
 # 01 — Requirements
 
-> **Status:** v1.1. All P0 requirements are implemented (tasks T02–T21). P1 requirements FR-AUTH-04, FR-EMP-07/08, FR-ATT-07, FR-REP-02 and FR-UI-06/07 are implemented (T22–T25), as is P2 FR-REP-03 (CSV export, T26). Items not built yet are listed in the README under "Known limitations".
+> **Status:** v1.1. All P0 requirements are implemented (tasks T02–T21). P1 requirements FR-AUTH-04, FR-EMP-07/08, FR-ATT-07, FR-REP-02 and FR-UI-06/07 are implemented (T22–T25), as is P2 FR-REP-03 (CSV export, T26). Demo data (T27), a browser smoke test (T28) and a deployment guide (T29) have been added. Items not built yet are listed in the README under "Known limitations".
 > **Source note:** The original LessTaxi assignment brief is **not in this repository**. These requirements come from the engineering constraints in `CLAUDE.md` and the stated project goal (an HR and Attendance Management System). Anything that does not come directly from `CLAUDE.md` is marked as an **assumption** (§7). Check every assumption against the brief before implementation starts.
 
 ## 1. Purpose
@@ -193,7 +193,7 @@ These are the points where the brief (not available) or common sense leaves a re
 | A-09 | Report export format? | JSON API plus an on-screen table. CSV is P2. | Low |
 | A-10 | How is a password recovered? | An admin resets it (FR-EMP-08). No email infrastructure. | Low |
 | A-11 | Is department a managed list? | Free-text string, filterable by exact match. | Low |
-| A-12 | Is a deployment required? | **Confirmed:** local only for now. Deployment (e.g. Vercel + Render + Atlas) is optional (T29). | Medium. Affects the cookie vs bearer decision (ADR-004). |
+| A-12 | Is a deployment required? | **Confirmed:** local first. Optional deployment to Vercel + Render + Atlas is documented step by step in `08-deployment.md` (T29). | Medium. Affects the cookie vs bearer decision (ADR-004). |
 | A-13 | Is a forced password change required at first login? | Not in the MVP (P2 `mustChangePassword` flag). | Low |
 
 ## 8. Glossary

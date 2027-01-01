@@ -68,6 +68,10 @@ const envSchema = z
 
     LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(5),
     LOGIN_RATE_LIMIT_WINDOW_MIN: z.coerce.number().int().min(1).default(15),
+
+    // Number of reverse proxies in front of the API (e.g. 1 on Render). 0 = trust none (local default).
+    // Without it, behind a proxy every client shares the proxy's IP, so the login limiter sees one client.
+    TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.BCRYPT_COST < 10) {

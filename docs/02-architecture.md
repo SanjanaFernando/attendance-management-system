@@ -1,6 +1,6 @@
 # 02 — Architecture
 
-> **Status:** v1.1, matches the implementation as of T26. Related ADRs: [ADR-001](adr/ADR-001-monorepo-two-apps.md), [ADR-005](adr/ADR-005-layering-without-generic-repositories.md).
+> **Status:** v1.2, matches the implementation as of T29. Related ADRs: [ADR-001](adr/ADR-001-monorepo-two-apps.md), [ADR-005](adr/ADR-005-layering-without-generic-repositories.md).
 
 ## 1. Goals that shape the architecture
 
@@ -155,11 +155,14 @@ backend/
 │   │   ├── users/       user.model.ts · user.mapper.ts · seed-admin.ts · users.routes.ts · users.controller.ts · users.service.ts · users.schemas.ts
 │   │   ├── attendance/  attendance.model.ts · attendance.mapper.ts · attendance.routes.ts · attendance.controller.ts · attendance.service.ts · attendance.schemas.ts
 │   │   ├── reports/     reports.routes.ts · reports.controller.ts · reports.service.ts · reports.schemas.ts
+│   │   ├── demo/        seed-demo.ts (sample employees + sessions for seed:demo, T27)
 │   │   └── health/      health.routes.ts
 │   ├── routes.ts                 mounts module routers under /api/v1
 │   └── types/express.d.ts        req.auth, req.validated typings
 ├── scripts/
-│   └── seed-admin.ts             creates first admin from env (idempotent)
+│   ├── seed-admin.ts             creates first admin from env (idempotent)
+│   ├── seed-demo.ts              sample data, refuses NODE_ENV=production (idempotent, T27)
+│   └── e2e-server.ts             API + in-memory MongoDB for the Playwright smoke test (T28)
 ├── tests/
 │   ├── setup.ts                  mongodb-memory-server lifecycle, index sync
 │   ├── helpers/                  factories, login helper
@@ -187,7 +190,9 @@ Validated at startup with Zod. The process exits with a clear message if anythin
 | `MAX_SESSION_HOURS` | `16` | Report flag threshold |
 | `LOGIN_RATE_LIMIT_MAX` | `5` | Per window per IP+email |
 | `LOGIN_RATE_LIMIT_WINDOW_MIN` | `15` | |
+| `TRUST_PROXY` | `0` | Reverse-proxy hops to trust for the client IP. `1` on Render (T29). |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_ADMIN_CODE` / `SEED_ADMIN_NAME` | | Used only by `seed-admin.ts` |
+| `SEED_DEMO_PASSWORD` | | Used only by `seed-demo.ts` |
 
 Env files load with Node's built-in `--env-file` flag, so there is no `dotenv` dependency.
 
@@ -335,7 +340,7 @@ Module system: the backend is an ES module package (`"type": "module"`, `module`
 
 ### Frontend
 
-`next`, `react`, `react-dom`, `tailwindcss` + `@tailwindcss/turbopack` (scaffolded defaults, Tailwind v4). Dev: `vitest` (two projects: `unit` in Node, `components` in jsdom), `@testing-library/react` with its required peer `@testing-library/dom`, and `jsdom`, added for the component tests (T25). `@testing-library/user-event` was deliberately not added: `fireEvent` covers the cases tested. No other runtime dependencies are planned.
+`next`, `react`, `react-dom`, `tailwindcss` + `@tailwindcss/turbopack` (scaffolded defaults, Tailwind v4). Dev: `vitest` (two projects: `unit` in Node, `components` in jsdom), `@testing-library/react` with its required peer `@testing-library/dom`, and `jsdom`, added for the component tests (T25). `@testing-library/user-event` was deliberately not added: `fireEvent` covers the cases tested. `@playwright/test` (dev) runs the browser smoke test (T28). It is the only tool that drives a real browser against the real API, and its `webServer` option starts both apps for the test. No other runtime dependencies are planned.
 
 The repo-root `package.json` sets `"overrides": { "eslint": "^10.17.0" }`. Several plugins in `eslint-config-next` declare peer ranges that stop at ESLint 9, which made npm hoist ESLint 9 next to the workspaces' ESLint 10. The override keeps one ESLint 10 for both apps.
 
