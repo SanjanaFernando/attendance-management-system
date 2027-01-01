@@ -23,7 +23,7 @@ An internal tool for LessTaxi:
 
 **Employees** (and admins, who are employees too):
 - Sign in with email and password.
-- Check in and check out from the dashboard. A live timer runs while checked in, and today's sessions and worked time are shown.
+- Check in and check out from the dashboard. A live timer runs while checked in, and today's sessions and worked time are shown. The dashboard re-checks the server every minute and when the tab is shown again, so a session closed elsewhere (another tab, or an admin force-close) stops counting without a manual refresh.
 - Multiple sessions per day are allowed, but only one can be open at a time. A database index enforces this, including when two tabs or devices click at the same moment.
 - View their own history, filtered by date range and status.
 - Change their own password. This signs out their other sessions.

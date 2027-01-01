@@ -181,6 +181,7 @@ Components render inside the real `AuthProvider` with an injected `AuthStore` wh
 | `ChangePasswordForm` | Client validation (no request). Same-as-current refused. Success stores the new token and clears the form. Wrong current password keeps the session. API field errors shown on the field. Rate limiting explained. |
 | `ResetPasswordSection` | Policy enforced before calling the API. 204 → success message, field cleared. API errors shown. |
 | `TodayOverview` | Counts and the checked-in list (oldest first, "Open too long", earlier-day sessions). Force-close after confirmation, then reload. Cancel sends nothing. 409 explained. Empty state. |
+| `useAutoRefresh` | Refreshes on each interval while the tab is visible. Pauses while hidden and refreshes at once when shown again. Stops after unmount. |
 
 ## 8. Manual E2E checklist (before submission)
 

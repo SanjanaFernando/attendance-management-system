@@ -51,7 +51,7 @@ export function CheckInOutCard({
           text:
             err.code === 'ALREADY_CHECKED_IN'
               ? 'You were already checked in (perhaps from another tab). Showing the latest status.'
-              : 'You were already checked out (perhaps from another tab). Showing the latest status.',
+              : 'Your session was already closed (from another tab, or by an admin). Showing the latest status.',
         });
       } else {
         setNotice({ tone: 'error', text: errorMessage(err) });

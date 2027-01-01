@@ -12,6 +12,7 @@ import { todayIn } from '@/lib/dates';
 import { errorMessage } from '@/lib/error-message';
 import { elapsedSeconds, formatDuration, formatTime, formatWorkDate } from '@/lib/format';
 import { useApiResource } from '@/lib/use-api-resource';
+import { useAutoRefresh } from '@/lib/use-auto-refresh';
 import { forceCloseSession, getTodayOverview, type TodayOverview as Overview } from './admin-api';
 
 type Row = Overview['currentlyCheckedIn'][number];
@@ -23,6 +24,8 @@ type Row = Overview['currentlyCheckedIn'][number];
 export function TodayOverview() {
   const { api } = useAuth();
   const overview = useApiResource('reports:today', (signal) => getTodayOverview(api, signal));
+  // Employees check in and out from their own devices; keep the list current.
+  useAutoRefresh(overview.reload);
   const [closing, setClosing] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'success' | 'error' | 'info'; text: string } | null>(
     null,

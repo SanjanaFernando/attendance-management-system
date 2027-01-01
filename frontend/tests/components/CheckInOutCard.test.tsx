@@ -96,7 +96,7 @@ describe('<CheckInOutCard>', () => {
   it('explains a 409 NO_OPEN_SESSION on check-out', async () => {
     await setup(openSession, () => apiError(409, 'NO_OPEN_SESSION'));
     fireEvent.click(screen.getByRole('button', { name: 'Check out' }));
-    expect(await screen.findByText(/already checked out/)).toBeTruthy();
+    expect(await screen.findByText(/session was already closed/)).toBeTruthy();
   });
 
   it('shows a generic error for unexpected failures', async () => {

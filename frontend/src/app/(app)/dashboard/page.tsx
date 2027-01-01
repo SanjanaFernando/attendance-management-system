@@ -10,6 +10,7 @@ import { CheckInOutCard } from '@/features/attendance/CheckInOutCard';
 import { SessionsTable } from '@/features/attendance/SessionsTable';
 import { errorMessage } from '@/lib/error-message';
 import { useApiResource } from '@/lib/use-api-resource';
+import { useAutoRefresh } from '@/lib/use-auto-refresh';
 
 /**
  * Home page for every role (FR-UI-02): check in/out, today's totals and today's sessions. Admins
@@ -30,6 +31,8 @@ export default function DashboardPage() {
     current.reload();
     sessions.reload();
   };
+  // The session can be closed elsewhere (another tab, or an admin force-close), so re-check the server.
+  useAutoRefresh(refresh);
 
   return (
     <div className="space-y-6">
