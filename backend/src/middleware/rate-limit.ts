@@ -61,3 +61,27 @@ export function loginRateLimit(options: LoginRateLimitOptions): RequestHandler[]
     }),
   ];
 }
+
+/**
+ * Guessing protection for change-password (API spec §3.4): `max` FAILED attempts per user per window,
+ * keyed on the authenticated user id, so a stolen token cannot be used to brute-force the current
+ * password. Successful changes don't count. Must run after authenticate().
+ */
+export function changePasswordRateLimit(options: {
+  max: number;
+  windowMinutes: number;
+}): RequestHandler {
+  return rateLimit({
+    windowMs: options.windowMinutes * 60_000,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: rejectWithAppError,
+    identifier: 'change-password-user',
+    limit: options.max,
+    skipSuccessfulRequests: true,
+    keyGenerator: (req) => {
+      if (!req.auth) throw new Error('changePasswordRateLimit() must run after authenticate()');
+      return req.auth.userId;
+    },
+  });
+}

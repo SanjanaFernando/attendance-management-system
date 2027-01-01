@@ -193,6 +193,18 @@ describe('error responses', () => {
     expect(onUnauthorized).not.toHaveBeenCalled();
   });
 
+  it('does not call onUnauthorized for a wrong current password (the session is still valid)', async () => {
+    const { client, onUnauthorized } = setup({
+      token: 't.t.t',
+      response: jsonResponse(401, {
+        error: { code: 'INVALID_CURRENT_PASSWORD', message: 'Current password is incorrect' },
+      }),
+    });
+    const err = await rejection(client.patch('/auth/me/password', { body: {} }));
+    expect(err.code).toBe('INVALID_CURRENT_PASSWORD');
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
   it('does not call onUnauthorized for 403', async () => {
     const { client, onUnauthorized } = setup({
       token: 't.t.t',
@@ -230,5 +242,49 @@ describe('error responses', () => {
   it('re-throws aborts unchanged instead of wrapping them', async () => {
     const { client } = setup({ response: new DOMException('Aborted', 'AbortError') });
     await expect(client.get('/health')).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+describe('createApiClient: download', () => {
+  const csv = () =>
+    new Response('\uFEFFa,b\r\n1,2\r\n', {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition':
+          'attachment; filename="attendance-summary_2026-03-01_2026-03-31.csv"',
+      },
+    });
+
+  it('sends the token, query and Accept header, and returns the file and its name', async () => {
+    const { client, call } = setup({ token: 'a.b.c', response: csv() });
+
+    const { blob, filename } = await client.download('/reports/attendance-summary/export', {
+      query: { from: '2026-03-01', to: '2026-03-31', employeeId: undefined },
+      accept: 'text/csv',
+    });
+
+    expect(call().url).toBe(
+      `${BASE}/reports/attendance-summary/export?from=2026-03-01&to=2026-03-31`,
+    );
+    expect(call().init.method).toBe('GET');
+    expect(call().headers).toMatchObject({ Accept: 'text/csv', Authorization: 'Bearer a.b.c' });
+    expect(filename).toBe('attendance-summary_2026-03-01_2026-03-31.csv');
+    expect(await blob.text()).toContain('a,b\r\n1,2');
+  });
+
+  it('returns a null filename without Content-Disposition', async () => {
+    const { client } = setup({ response: new Response('x', { status: 200 }) });
+    expect((await client.download('/f', { accept: 'text/csv' })).filename).toBeNull();
+  });
+
+  it('turns a JSON error envelope into ApiError, and a revoked session into onUnauthorized', async () => {
+    const { client, onUnauthorized } = setup({
+      token: 'a.b.c',
+      response: jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'x' } }),
+    });
+    const err = await rejection(client.download('/f', { accept: 'text/csv' }));
+    expect(err.code).toBe('UNAUTHENTICATED');
+    expect(onUnauthorized).toHaveBeenCalledOnce();
   });
 });

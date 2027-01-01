@@ -72,6 +72,9 @@ function buildUrl(baseUrl: string, path: string, query?: Record<string, QueryVal
   return qs ? `${url}?${qs}` : url;
 }
 
+/** 401 codes that reject the input, not the session: the token is still valid, so stay signed in. */
+const SESSION_PRESERVING_401: ReadonlySet<ApiErrorCode> = new Set(['INVALID_CURRENT_PASSWORD']);
+
 interface ErrorEnvelope {
   error: { code: ApiErrorCode; message: string; details?: unknown; requestId?: string };
 }
@@ -90,13 +93,17 @@ const isErrorEnvelope = (body: unknown): body is ErrorEnvelope =>
 export function createApiClient(options: ApiClientOptions) {
   const fetchImpl = options.fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 
-  async function request<T, M = undefined>(
-    method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+  type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+
+  /** Sends the request. Resolves with a successful (2xx) response; every failure throws ApiError. */
+  async function send(
+    method: Method,
     path: string,
-    { body, query, signal }: RequestOptions = {},
-  ): Promise<ApiSuccess<T, M>> {
+    { body, query, signal }: RequestOptions,
+    accept: string,
+  ): Promise<Response> {
     const token = options.getToken();
-    const headers: Record<string, string> = { Accept: 'application/json' };
+    const headers: Record<string, string> = { Accept: accept };
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
 
@@ -117,13 +124,9 @@ export function createApiClient(options: ApiClientOptions) {
         cause: err,
       });
     }
+    if (response.ok) return response;
 
     const requestId = response.headers.get('x-request-id');
-
-    if (response.status === 204) {
-      return { data: undefined as T, meta: undefined as M };
-    }
-
     let payload: unknown;
     try {
       payload = await response.json();
@@ -137,32 +140,66 @@ export function createApiClient(options: ApiClientOptions) {
       });
     }
 
-    if (!response.ok) {
-      if (response.status === 401 && token) options.onUnauthorized?.();
-      if (isErrorEnvelope(payload)) {
-        const retryAfter = Number(response.headers.get('retry-after'));
-        throw new ApiError({
-          status: response.status,
-          code: payload.error.code,
-          message: payload.error.message,
-          details: payload.error.details,
-          requestId: payload.error.requestId ?? requestId,
-          retryAfterSeconds: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
-        });
-      }
+    const keepsSession = isErrorEnvelope(payload) && SESSION_PRESERVING_401.has(payload.error.code);
+    if (response.status === 401 && token && !keepsSession) options.onUnauthorized?.();
+    if (isErrorEnvelope(payload)) {
+      const retryAfter = Number(response.headers.get('retry-after'));
+      throw new ApiError({
+        status: response.status,
+        code: payload.error.code,
+        message: payload.error.message,
+        details: payload.error.details,
+        requestId: payload.error.requestId ?? requestId,
+        retryAfterSeconds: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
+      });
+    }
+    throw new ApiError({
+      status: response.status,
+      code: 'BAD_RESPONSE',
+      message: 'The server sent an unexpected response.',
+      requestId,
+    });
+  }
+
+  async function request<T, M = undefined>(
+    method: Method,
+    path: string,
+    opts: RequestOptions = {},
+  ): Promise<ApiSuccess<T, M>> {
+    const response = await send(method, path, opts, 'application/json');
+    if (response.status === 204) {
+      return { data: undefined as T, meta: undefined as M };
+    }
+    try {
+      return (await response.json()) as ApiSuccess<T, M>;
+    } catch (err) {
       throw new ApiError({
         status: response.status,
         code: 'BAD_RESPONSE',
         message: 'The server sent an unexpected response.',
-        requestId,
+        requestId: response.headers.get('x-request-id'),
+        cause: err,
       });
     }
+  }
 
-    return payload as ApiSuccess<T, M>;
+  /**
+   * GET a file (e.g. a CSV export). Uses the same token and error handling as JSON calls; errors still
+   * arrive as the JSON error envelope. `filename` comes from Content-Disposition when present.
+   */
+  async function download(
+    path: string,
+    { accept, ...opts }: Omit<RequestOptions, 'body'> & { accept: string },
+  ): Promise<{ blob: Blob; filename: string | null }> {
+    const response = await send('GET', path, opts, accept);
+    const disposition = response.headers.get('content-disposition') ?? '';
+    const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? null;
+    return { blob: await response.blob(), filename };
   }
 
   return {
     request,
+    download,
     get: <T, M = undefined>(path: string, opts?: Omit<RequestOptions, 'body'>) =>
       request<T, M>('GET', path, opts),
     post: <T, M = undefined>(path: string, opts?: RequestOptions) =>

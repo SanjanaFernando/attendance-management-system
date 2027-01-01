@@ -15,6 +15,7 @@ interface AuthContextValue {
   /** API client that sends the current token. Use it for every authenticated call. */
   api: ApiClient;
   login: (email: string, password: string) => Promise<UserDTO>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => void;
   /** Retry restoring the session after `unreachable`. */
   retry: () => void;
@@ -22,10 +23,21 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthStore | null>(null);
 
-/** Provides the session to the whole app (architecture §5.1). */
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+/**
+ * Provides the session to the whole app (architecture §5.1). `store` is for component tests, which
+ * inject a store with a fake fetch; the app always lets the provider create its own.
+ */
+export function AuthProvider({
+  children,
+  store: injected,
+}: {
+  children: React.ReactNode;
+  store?: AuthStore;
+}) {
   // One store per mounted app (never a module singleton, so nothing leaks between server renders).
-  const [store] = useState(() => new AuthStore({ baseUrl: API_URL, storage: sessionTokenStorage }));
+  const [store] = useState(
+    () => injected ?? new AuthStore({ baseUrl: API_URL, storage: sessionTokenStorage }),
+  );
 
   useEffect(() => {
     // sessionStorage only exists in the browser, so restoring must happen after mount.
@@ -50,6 +62,8 @@ export function useAuth(): AuthContextValue {
     user,
     api: store.api,
     login: (email, password) => store.login(email, password),
+    changePassword: (currentPassword, newPassword) =>
+      store.changePassword(currentPassword, newPassword),
     logout: () => store.logout(),
     retry: () => void store.restore(),
   };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { durationSeconds, toWorkDate } from '../../../src/lib/time.js';
+import { durationSeconds, toLocalDateTime, toWorkDate } from '../../../src/lib/time.js';
 
 describe('toWorkDate (BR-08, ADR-006)', () => {
   it.each([
@@ -69,5 +69,23 @@ describe('durationSeconds (BR-09)', () => {
     expect(durationSeconds(at('2026-03-01T00:00:00.000Z'), at('2026-03-04T00:00:00.000Z'))).toBe(
       259_200,
     );
+  });
+});
+
+describe('toLocalDateTime', () => {
+  it.each([
+    ['2026-03-02T03:32:00.000Z', 'Asia/Kolkata', '2026-03-02 09:02'],
+    // Midnight is 00, never 24 (hourCycle h23).
+    ['2026-03-01T18:30:00.000Z', 'Asia/Kolkata', '2026-03-02 00:00'],
+    ['2026-03-01T23:59:59.999Z', 'UTC', '2026-03-01 23:59'],
+    // London DST starts 2026-03-29 01:00 UTC.
+    ['2026-03-29T00:30:00.000Z', 'Europe/London', '2026-03-29 00:30'],
+    ['2026-03-29T01:30:00.000Z', 'Europe/London', '2026-03-29 02:30'],
+  ])('%s in %s → %s', (iso, tz, expected) => {
+    expect(toLocalDateTime(new Date(iso), tz)).toBe(expected);
+  });
+
+  it('rejects an invalid Date', () => {
+    expect(() => toLocalDateTime(new Date('nope'), 'UTC')).toThrow(RangeError);
   });
 });

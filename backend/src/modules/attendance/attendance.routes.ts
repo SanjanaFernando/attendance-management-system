@@ -8,6 +8,7 @@ import {
   checkInSchemas,
   checkOutSchemas,
   currentAttendanceSchemas,
+  forceCloseSchemas,
   listSessionsSchemas,
   myHistorySchemas,
 } from './attendance.schemas.js';
@@ -31,6 +32,12 @@ export function createAttendanceRouter(config: AppConfig): Router {
 
   // Admin only
   router.get('/attendance', authorize('ADMIN'), validate(listSessionsSchemas), controller.list);
+  router.post(
+    '/attendance/:sessionId/force-close',
+    authorize('ADMIN'),
+    validate(forceCloseSchemas),
+    controller.forceClose,
+  );
 
   return router;
 }

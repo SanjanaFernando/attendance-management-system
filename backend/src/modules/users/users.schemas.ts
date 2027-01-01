@@ -64,6 +64,13 @@ export const getEmployeeSchemas = { params: idParamsSchema };
 
 /** No input besides the id: the time comes from the server and the actor from the token. */
 export const deactivateEmployeeSchemas = { params: idParamsSchema, body: emptyBodySchema };
+export const reactivateEmployeeSchemas = { params: idParamsSchema, body: emptyBodySchema };
+
+/** Admin sets a temporary password (FR-EMP-08). Same policy as any password being set. */
+export const resetPasswordSchemas = {
+  params: idParamsSchema,
+  body: z.object({ newPassword: passwordPolicySchema }).strict(),
+};
 
 /**
  * Partial update. employeeCode (immutable), password, status and tokenVersion are deliberately absent:

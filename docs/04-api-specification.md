@@ -1,6 +1,6 @@
 # 04 — API Specification
 
-> **Status:** v1.0. P0 endpoints are implemented. P1 endpoints are specified but not built yet (marked in §1). This document is the contract between `frontend/` and `backend/`. Any change to it must be explicit (CLAUDE.md: "Do not silently change established API contracts").
+> **Status:** v1.1. All endpoints in §1 are implemented (P0 in T02–T21, P1 in T22–T23, CSV export in T26). v1.1 changes, made explicitly: §3.11 adds `409 CANNOT_MODIFY_SELF`; §3.4 specifies the change-password rate limit; §3.19 defines its counting rules; §3.20 (CSV export) is new. This document is the contract between `frontend/` and `backend/`. Any change to it must be explicit (CLAUDE.md: "Do not silently change established API contracts").
 
 ## 1. Endpoint summary
 
@@ -11,24 +11,25 @@ Base URL: `/api/v1`
 | 1 | GET | `/health` | – | – | Liveness + DB status | P0 |
 | 2 | POST | `/auth/login` | – | – | Log in, get token (rate-limited) | P0 |
 | 3 | GET | `/auth/me` | ✅ | any | Current user profile | P0 |
-| 4 | PATCH | `/auth/me/password` | ✅ | any | Change own password (rate-limited) | P1 · not built (T22) |
+| 4 | PATCH | `/auth/me/password` | ✅ | any | Change own password (rate-limited) | P1 |
 | 5 | GET | `/employees` | ✅ | ADMIN | List/search employees | P0 |
 | 6 | POST | `/employees` | ✅ | ADMIN | Create employee | P0 |
 | 7 | GET | `/employees/:id` | ✅ | ADMIN | Employee detail | P0 |
 | 8 | PATCH | `/employees/:id` | ✅ | ADMIN | Update profile / role | P0 |
 | 9 | POST | `/employees/:id/deactivate` | ✅ | ADMIN | Soft-deactivate | P0 |
-| 10 | POST | `/employees/:id/reactivate` | ✅ | ADMIN | Reactivate | P1 · not built (T22) |
-| 11 | POST | `/employees/:id/reset-password` | ✅ | ADMIN | Set a temporary password | P1 · not built (T22) |
+| 10 | POST | `/employees/:id/reactivate` | ✅ | ADMIN | Reactivate | P1 |
+| 11 | POST | `/employees/:id/reset-password` | ✅ | ADMIN | Set a temporary password | P1 |
 | 12 | POST | `/attendance/check-in` | ✅ | any | Start a session (self) | P0 |
 | 13 | POST | `/attendance/check-out` | ✅ | any | Close own open session | P0 |
 | 14 | GET | `/attendance/me/current` | ✅ | any | Own open session or null | P0 |
 | 15 | GET | `/attendance/me` | ✅ | any | Own session history | P0 |
 | 16 | GET | `/attendance` | ✅ | ADMIN | All sessions with filters | P0 |
-| 17 | POST | `/attendance/:sessionId/force-close` | ✅ | ADMIN | Close someone's open session | P1 · not built (T23) |
+| 17 | POST | `/attendance/:sessionId/force-close` | ✅ | ADMIN | Close someone's open session | P1 |
 | 18 | GET | `/reports/attendance-summary` | ✅ | ADMIN | Per employee per day totals | P0 |
-| 19 | GET | `/reports/today` | ✅ | ADMIN | Live overview | P1 · not built (T23) |
+| 19 | GET | `/reports/today` | ✅ | ADMIN | Live overview | P1 |
+| 20 | GET | `/reports/attendance-summary/export` | ✅ | ADMIN | Summary report as CSV | P2 |
 
-All P0 endpoints (14 routes) are implemented and covered by the permission-matrix test (`backend/tests/integration/permissions.matrix.test.ts`). Until a P1 endpoint is built, calling it returns `404 NOT_FOUND`. Its contract below is the target for that task and will not change silently.
+All 20 routes are implemented and covered by the permission-matrix test (`backend/tests/integration/permissions.matrix.test.ts`), which fails if a route is added without a row.
 
 **Ownership by design:** the self-service endpoints (`/attendance/check-in`, `/check-out`, `/me*`, `/auth/me*`) take **no user ID from the client**. The user is always `req.auth.userId` from the verified token. Employees have no route that accepts another user's ID.
 
@@ -204,7 +205,11 @@ Request:
 { "currentPassword": "old-pass", "newPassword": "N3w-secure-pass" }
 ```
 
-Password policy (`newPassword`): 8–72 bytes, at least one letter and one digit, must differ from `currentPassword`.
+Password policy (`newPassword`): 8–72 bytes, at least one letter and one digit, must differ from `currentPassword`. `currentPassword`: 1–72 bytes (no policy, like login). Strict body.
+
+Rate limit: `LOGIN_RATE_LIMIT_MAX` **failed** attempts (any 4xx, including validation errors) per **user** per `LOGIN_RATE_LIMIT_WINDOW_MIN` (default 5 / 15 min), keyed on the authenticated user id, so a stolen token cannot be used to guess the current password. Successful changes don't count. Checked after authentication, before validation. `429` carries `Retry-After`.
+
+A wrong current password is `401 INVALID_CURRENT_PASSWORD`, which does **not** end the session: the frontend stays signed in and only shows the message. Two concurrent changes cannot both succeed: the update is conditional on the hash that was verified, so the second gets `401 UNAUTHENTICATED` (its token was revoked by the first). The response carries `Cache-Control: no-store`.
 
 `200`: returns a **new** token, because `tokenVersion` was incremented and all older tokens, including the current one, are now invalid.
 
@@ -303,12 +308,17 @@ Notes:
 
 ### 3.10 `POST /employees/:id/reactivate` (ADMIN)
 
-Body `{}`. `200 { "data": UserDTO }`. Errors: `400`, `401`, `403`, `404`, `409 ALREADY_ACTIVE`.
+Body `{}`. `200 { "data": UserDTO }` (`status ACTIVE`, `deactivatedAt null`). Errors: `400`, `401`, `403`, `404`, `409 ALREADY_ACTIVE`.
+
+`tokenVersion` is not changed: it was incremented at deactivation, so tokens from before the deactivation stay invalid and the employee signs in again. They start with no open session (deactivation closed it) and their history is unchanged (EC-19). Concurrent requests: one `200`, the rest `409 ALREADY_ACTIVE`.
 
 ### 3.11 `POST /employees/:id/reset-password` (ADMIN)
 
-Body: `{ "newPassword": "Temp-pass-456" }` (§3.4 policy). Increments `tokenVersion`.
-`204 No Content`. Errors: `400`, `401`, `403`, `404`.
+Body: `{ "newPassword": "Temp-pass-456" }` (§3.4 policy, strict). Increments `tokenVersion`, so the employee is signed out everywhere.
+`204 No Content`. Errors: `400`, `401`, `403`, `404`, `409 CANNOT_MODIFY_SELF`.
+
+- Works on inactive employees too, so an account can be prepared before reactivation. They still cannot sign in until reactivated.
+- **v1.1 amendment:** an admin cannot reset **their own** password here (`409 CANNOT_MODIFY_SELF`). Otherwise a stolen admin token could set a new password without knowing the current one. Admins use §3.4 for their own account.
 
 ---
 
@@ -353,6 +363,8 @@ Query: `employeeId` (optional ObjectId), `from`, `to` (as §3.15), `status`, `pa
 Body `{}`. Closes the given session **at server time** with `closeReason: ADMIN`, `closedBy: admin`. An admin may use this on their own session, but normal check-out is the expected path.
 
 `200 { "data": AdminAttendanceSessionDTO }`. Errors: `400`, `401`, `403`, `404`, `409 NO_OPEN_SESSION` (session already closed).
+
+Uses the same atomic close as check-out (database design §6.2), so a force-close racing the employee's own check-out closes the session once; the other request gets `409 NO_OPEN_SESSION`. Works on sessions from earlier work dates (forgotten check-outs, EC-08); the session keeps its original `workDate`.
 
 ---
 
@@ -409,6 +421,32 @@ Only days with at least one session appear. No "absent" rows (A-08). Field rules
   }
 }
 ```
+
+Rules:
+- `workDate` is today in `APP_TIMEZONE`. No query parameters (any → `400`).
+- `activeEmployees`: users with `status ACTIVE` (admins included).
+- `attendedToday`: **active** employees with at least one session (open or closed) on `workDate`, so it is always comparable with `activeEmployees`.
+- `currentlyCheckedIn`: **every** open session, including ones started on an earlier work date (forgotten check-outs), oldest `checkInAt` first. At most one per employee (BR-06). `exceedsMaxDuration` as in §3.18.
+
+Errors: `400`, `401`, `403`.
+
+### 3.20 `GET /reports/attendance-summary/export` (ADMIN)
+
+The §3.18 report as a CSV file, for the **whole** range (no pagination).
+
+Query: `from`, `to` (required), `employeeId`, `department`: same rules as §3.18. `page` / `limit` or any other parameter → `400`.
+
+`200` with `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="attendance-summary_{from}_{to}.csv"` and `Cache-Control: no-store`. Errors are the usual JSON envelope: `400`, `401`, `403`.
+
+```csv
+Work date,Employee code,Employee name,Employee status,Sessions,Worked (h:mm),Worked seconds,First check-in (Asia/Kolkata),Last check-out (Asia/Kolkata),Open session,Open too long
+2026-03-02,LT-0042,Asha Rao,ACTIVE,2,7:30,27015,2026-03-02 09:02,2026-03-02 17:31,no,no
+```
+
+- Same rows, order and field rules as §3.18. Times are local to `APP_TIMEZONE` (`YYYY-MM-DD HH:MM`, 24-hour), named in the header, because the file is read by people. Empty cell = no value (e.g. no closed session that day).
+- RFC 4180: CRLF line endings, fields with `,` `"` or line breaks are quoted. The file starts with a UTF-8 BOM so Excel reads non-ASCII names correctly.
+- **CSV injection:** a text cell that starts with `=`, `+`, `-`, `@`, tab or CR is prefixed with `'`, so spreadsheet apps show it as text instead of running it as a formula.
+- The range is capped at 366 days, and there is at most one row per employee per day.
 
 ## 4. Status code policy
 

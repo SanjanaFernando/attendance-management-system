@@ -177,3 +177,66 @@ describe('AuthStore', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 });
+
+describe('AuthStore.changePassword', () => {
+  const ok = (url: string, init: RequestInit) => {
+    if (url.endsWith('/auth/me')) return json(200, { data: user });
+    if (url.endsWith('/auth/me/password') && init.method === 'PATCH') {
+      return json(200, {
+        data: { accessToken: 'new.token.value', tokenType: 'Bearer', expiresIn: 1 },
+      });
+    }
+    return json(404, { error: { code: 'NOT_FOUND', message: 'x' } });
+  };
+
+  it('replaces the stored token with the new one and stays signed in', async () => {
+    const { store, storage, fetchImpl } = setup('old.token.value', ok);
+    await store.restore();
+
+    await store.changePassword('Old-pass-1', 'New-pass-2');
+
+    expect(storage.value).toBe('new.token.value');
+    expect(store.getSnapshot()).toEqual({ status: 'authenticated', user });
+    const [, init] = fetchImpl.mock.calls[1]!;
+    expect(JSON.parse(String(init!.body))).toEqual({
+      currentPassword: 'Old-pass-1',
+      newPassword: 'New-pass-2',
+    });
+    expect((init!.headers as Record<string, string>).Authorization).toBe('Bearer old.token.value');
+
+    // The next call uses the new token.
+    await store.restore();
+    const [, next] = fetchImpl.mock.calls[2]!;
+    expect((next!.headers as Record<string, string>).Authorization).toBe('Bearer new.token.value');
+  });
+
+  it('keeps the session (and token) when the current password is wrong', async () => {
+    const { store, storage } = setup('old.token.value', (url, init) =>
+      url.endsWith('/auth/me/password')
+        ? json(401, { error: { code: 'INVALID_CURRENT_PASSWORD', message: 'x' } })
+        : ok(url, init),
+    );
+    await store.restore();
+
+    await expect(store.changePassword('Wrong-1', 'New-pass-2')).rejects.toMatchObject({
+      code: 'INVALID_CURRENT_PASSWORD',
+    });
+    expect(storage.value).toBe('old.token.value');
+    expect(store.getSnapshot().status).toBe('authenticated');
+  });
+
+  it('signs out when the token was revoked meanwhile (401 UNAUTHENTICATED)', async () => {
+    const { store, storage } = setup('old.token.value', (url, init) =>
+      url.endsWith('/auth/me/password')
+        ? json(401, { error: { code: 'UNAUTHENTICATED', message: 'x' } })
+        : ok(url, init),
+    );
+    await store.restore();
+
+    await expect(store.changePassword('Old-pass-1', 'New-pass-2')).rejects.toMatchObject({
+      code: 'UNAUTHENTICATED',
+    });
+    expect(storage.value).toBeNull();
+    expect(store.getSnapshot().status).toBe('anonymous');
+  });
+});

@@ -88,6 +88,8 @@ The per-request lookup costs one indexed `_id` read. That's acceptable at this s
 - `passwordHash` has `select: false`. DTO mappers whitelist fields, and `toJSON` transforms delete `passwordHash`/`tokenVersion` as a second line of defence. A test asserts that no response body contains `passwordHash` or `$2b$`.
 - Passwords are never logged and never echoed back in errors.
 - A dummy hash is compared when the user doesn't exist, which prevents user enumeration by timing.
+- **Change own password** (`PATCH /auth/me/password`) requires the current password, is rate-limited per user (failed attempts only), and increments `tokenVersion`: every other session is signed out and the caller gets a new token. A wrong current password (`401 INVALID_CURRENT_PASSWORD`) does not end the session.
+- **Admin reset** sets a temporary password and increments `tokenVersion`. It is refused on the admin's own account (`409 CANNOT_MODIFY_SELF`), so a stolen admin token cannot set that account's password without knowing the current one.
 
 ## 3. Authorization model
 
@@ -98,7 +100,7 @@ The per-request lookup costs one indexed `_id` read. That's acceptable at this s
 | Admin-only routers | `router.use(authenticate, authorize('ADMIN'))` on `/employees`, `/reports`, and admin routes in `/attendance` |
 | Employees only touch their own attendance | Self routes never read an ID from the client. Services filter by `req.auth.userId`. |
 | Employees cannot escalate | `PATCH /employees/:id` is admin-only. There is no self-update of `role`/`status`. Strict schemas reject extra keys (mass assignment). |
-| Admin safety rails | No self-deactivation or self-demotion. Last-admin guard. |
+| Admin safety rails | No self-deactivation, self-demotion or self-reset via the admin reset. Last-admin guard. |
 | Inactive users | Blocked at `authenticate`, before any handler runs. |
 
 ## 4. Threat model and mitigations
@@ -108,7 +110,7 @@ Organised by the OWASP API Security Top 10 (2023), plus a few web-specific items
 | # | Threat | Where it could happen | Mitigation |
 |---|---|---|---|
 | T1 | **Broken object-level authorization** (API1) | An employee reads or edits another user's sessions by changing an ID | Self endpoints have no ID parameter. Admin endpoints require ADMIN. Integration tests cover each endpoint × role. |
-| T2 | **Broken authentication** (API2) | Brute force, credential stuffing, weak tokens | Rate limiting: 5 failed attempts per IP+email (successes don't count, so legitimate users aren't locked out) and 50 attempts per IP per 15 min, checked before validation. bcrypt, generic error messages, short-lived HS256 tokens with a strong secret, revocation through `tokenVersion`, `Cache-Control: no-store` on token responses. |
+| T2 | **Broken authentication** (API2) | Brute force, credential stuffing, weak tokens | Rate limiting: 5 failed attempts per IP+email (successes don't count, so legitimate users aren't locked out) and 50 attempts per IP per 15 min, checked before validation. Change-password: 5 failed attempts per user per 15 min (keyed on the verified user id). bcrypt, generic error messages, short-lived HS256 tokens with a strong secret, revocation through `tokenVersion` (deactivation, password change, admin reset), `Cache-Control: no-store` on token responses. |
 | T3 | **Excessive data exposure** (API3) | `passwordHash` / `tokenVersion` leaking through `res.json(doc)` | Whitelisting DTO mappers, `select: false`, `toJSON` transform, regression test |
 | T4 | **Unrestricted resource consumption** (API4) | Huge pages, huge date ranges, large bodies, bcrypt CPU exhaustion | `limit ≤ 100`, range ≤ 366 days, `express.json({ limit: '10kb' })`, password ≤ 72 bytes, rate limits on bcrypt endpoints |
 | T5 | **Broken function-level authorization** (API5) | Employee calls admin endpoints | Router-level `authorize('ADMIN')`. Role check happens before validation. Table-driven permission tests. |
@@ -127,6 +129,7 @@ Organised by the OWASP API Security Top 10 (2023), plus a few web-specific items
 | T18 | **Vulnerable dependencies** | Known CVEs | Minimal dependency list (see architecture §7), `npm audit` before submission, lockfiles committed |
 | T19 | **Clickjacking** | Frontend embedded in an iframe | `X-Frame-Options: DENY` and `frame-ancestors 'none'`, sent on every page (T19) |
 | T20 | **Admin lock-out** | Last admin deactivated or demoted | Last-admin guard plus the self-modification ban |
+| T21 | **CSV / formula injection** | A name like `=HYPERLINK(…)` runs as a formula when an admin opens the CSV export | Text cells starting with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'` (`backend/src/lib/csv.ts`, unit and integration tests). The export is admin-only and sent with `Cache-Control: no-store`. |
 
 ## 5. Known limitations (accepted for scope)
 
@@ -157,4 +160,4 @@ Configuration checked (non-secret values only): `BCRYPT_COST=12`, `JWT_SECRET` 4
 **Operational follow-ups outside the codebase:**
 - Rotate the Atlas database user password that was shared during setup.
 - Remove `SEED_ADMIN_PASSWORD` from `backend/.env` once the first admin exists.
-- Change the seeded admin's password after T22 adds the change-password endpoint.
+- Change the seeded admin's password (now possible under **Password** in the app, T22/T24).

@@ -55,10 +55,14 @@ export interface PaginationMeta {
   totalPages: number;
 }
 
-export interface LoginResponse {
+/** PATCH /auth/me/password (API spec §3.4). */
+export interface TokenResponse {
   accessToken: string;
   tokenType: 'Bearer';
   expiresIn: number;
+}
+
+export interface LoginResponse extends TokenResponse {
   user: UserDTO;
 }
 

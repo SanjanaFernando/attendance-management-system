@@ -26,23 +26,27 @@ An internal tool for LessTaxi:
 - Check in and check out from the dashboard. A live timer runs while checked in, and today's sessions and worked time are shown.
 - Multiple sessions per day are allowed, but only one can be open at a time. A database index enforces this, including when two tabs or devices click at the same moment.
 - View their own history, filtered by date range and status.
+- Change their own password. This signs out their other sessions.
 
 **Administrators:**
 - Employee management:
   - list employees, with search by name, email or code, filters and pagination;
   - create employees and edit their profile or role;
-  - deactivate an employee.
+  - deactivate and reactivate an employee;
+  - set a temporary password for an employee.
 - Deactivating someone signs them out at once and closes their open session. Their history is kept.
+- A "Today" overview on the admin home page: who is checked in right now (including sessions forgotten since an earlier day), how many attended today, and a **force-close** action for forgotten check-outs. The close time is always the server's.
 - See all attendance, filtered by employee, dates and status.
-- Run a summary report: worked time, sessions, and first in and last out per employee per day. Sessions that are still open, or open too long, are flagged.
+- Run a summary report: worked time, sessions, and first in and last out per employee per day. Sessions that are still open, or open too long, are flagged. The report downloads as CSV.
 
 **Security:**
 - Passwords are hashed with bcrypt and never returned by the API.
 - Roles and ownership are checked on the server for every request. Employees have no route that accepts another user's ID.
 - All attendance timestamps come from the server.
 - Every request is validated with Zod, and unknown fields are rejected.
-- Login is rate-limited, and error messages don't reveal which emails exist.
-- Tokens are revoked instantly on deactivation.
+- Login and change-password are rate-limited, and error messages don't reveal which emails exist.
+- Tokens are revoked instantly on deactivation, password change and password reset.
+- CSV exports neutralise spreadsheet formulas in names (CSV injection).
 - The frontend sends security headers, including a Content-Security-Policy.
 
 Details: [docs/05-security-design.md](docs/05-security-design.md).
@@ -92,7 +96,7 @@ The server checks every variable at startup and stops with a list of what's wron
 npm run seed:admin -w backend
 ```
 
-It prints `Admin created: …`. Run it again and it does nothing, because an active admin already exists. After this, **remove `SEED_ADMIN_PASSWORD` from `backend/.env`**. It is only read by this script.
+It prints `Admin created: …`. Run it again and it does nothing, because an active admin already exists. After this, **remove `SEED_ADMIN_PASSWORD` from `backend/.env`**. It is only read by this script. Once signed in, change the seeded password under **Password** in the top navigation.
 
 **4. (Optional) Configure the frontend.** By default the frontend calls `http://localhost:4000/api/v1` and shows times in `Asia/Kolkata`. To change either, copy `frontend/.env.example` to `frontend/.env.local` and edit it. See [Configuration reference](#configuration-reference).
 
@@ -135,7 +139,7 @@ Every endpoint is documented in [docs/04-api-specification.md](docs/04-api-speci
 
 | Command (from the repo root) | What it does |
 |---|---|
-| `npm test` | Runs all tests: backend unit and integration tests, and frontend unit tests |
+| `npm test` | Runs all tests: backend unit and integration tests, frontend unit and component tests |
 | `npm test -w backend` / `npm test -w frontend` | Runs one app's tests |
 | `npm run lint` | ESLint (type-aware for the backend; `eslint-config-next` for the frontend) |
 | `npm run typecheck` | TypeScript strict type check for both apps |
@@ -152,6 +156,7 @@ What the tests cover is described in [docs/06-testing-strategy.md](docs/06-testi
 - **Concurrency:** parallel check-ins, check-outs and deactivations.
 - **The report aggregation.**
 - **Frontend unit tests** for the API client, session handling, form logic, formatting and security headers.
+- **Frontend component tests** (Testing Library + jsdom) for check-in/out, login, the admin role guard, change password, reset password and the today overview.
 
 ## Configuration reference
 
@@ -220,23 +225,18 @@ Conventions:
 
 ## Known limitations
 
-All required (P0) tasks are done. These are the known gaps; the planned follow-ups are tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
+All required (P0) tasks and the P1 tasks T22–T25 are done, plus the P2 CSV export (T26). These are the known gaps; the planned follow-ups are tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
 
 **Not built yet (planned):**
-- **Passwords can't be changed in the app** (T22, T24). Neither changing your own password nor an admin reset exists yet. Until then, the seeded admin's password stays as it was seeded, so choose a strong one.
-- **No reactivation** (T22). A deactivated employee can't be made active again from the app. Email and employee code stay reserved, including for inactive users.
-- **No force-close for forgotten check-outs** (T23). A session left open stays open until the employee checks out or is deactivated. Reports flag it as "Open too long" after `MAX_SESSION_HOURS`, and its time counts only once it is closed.
-- **Not built:**
-  - the "today" overview (T23, T24)
-  - CSV export (T26)
-  - a demo data script (T27)
-  - browser end-to-end tests (T28)
-  - frontend component tests (T25); the frontend currently has unit tests only
+- A demo data script (T27) and browser end-to-end tests (T28).
 - **Local only.** No deployment setup yet (T29).
+- **No forced password change.** After an admin reset, the admin asks the employee to change the temporary password, but the app doesn't enforce it (A-13).
 
 **By design:**
 - **Sign-in is per browser tab.** The token is kept in `sessionStorage`, so closing the tab signs you out, and a new tab asks you to sign in again. Tokens expire after `JWT_EXPIRES_IN` (8 h), and there are no refresh tokens. See [ADR-004](docs/adr/ADR-004-jwt-bearer-with-token-version.md).
-- **Login rate-limit counters are in memory.** They reset when the API restarts, and are not shared between several API instances.
+- **Forgotten check-outs are not closed automatically.** An admin force-closes them from the Today overview. Until then the report flags them as "Open too long" after `MAX_SESSION_HOURS`, and their time counts only once they are closed (A-07).
+- **Admins can't reset their own password** through the admin reset. They use change password, which requires the current one, so a stolen admin token can't take over the account's password.
+- **Rate-limit counters (login, change password) are in memory.** They reset when the API restarts, and are not shared between several API instances.
 - **One company timezone** (`APP_TIMEZONE`) defines every work day. A session belongs to the day it **started** on, even if it ends after midnight.
 - **Reports list only days with attendance.** There are no "absent" rows, because no shift schedule exists.
 - **The employee filter** on the Attendance and Reports pages lists the first 100 employees by name.

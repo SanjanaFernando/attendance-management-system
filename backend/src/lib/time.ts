@@ -1,17 +1,31 @@
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
-function formatterFor(timeZone: string): Intl.DateTimeFormat {
-  let formatter = formatters.get(timeZone);
+/** Cached per timezone and shape; `withTime` adds 24-hour hours and minutes. */
+function formatterFor(timeZone: string, withTime = false): Intl.DateTimeFormat {
+  const key = `${timeZone}|${withTime}`;
+  let formatter = formatters.get(key);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat('en-US', {
       timeZone,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
+      ...(withTime ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}),
     });
-    formatters.set(timeZone, formatter);
+    formatters.set(key, formatter);
   }
   return formatter;
+}
+
+function partsOf(instant: Date, timeZone: string, withTime: boolean): Record<string, string> {
+  if (Number.isNaN(instant.getTime())) {
+    throw new RangeError('received an invalid Date');
+  }
+  const parts: Record<string, string> = {};
+  for (const { type, value } of formatterFor(timeZone, withTime).formatToParts(instant)) {
+    parts[type] = value;
+  }
+  return parts;
 }
 
 /**
@@ -19,14 +33,14 @@ function formatterFor(timeZone: string): Intl.DateTimeFormat {
  * A session belongs to the work date of its check-in. Intl handles DST transitions.
  */
 export function toWorkDate(instant: Date, timeZone: string): string {
-  if (Number.isNaN(instant.getTime())) {
-    throw new RangeError('toWorkDate() received an invalid Date');
-  }
-  const parts: Record<string, string> = {};
-  for (const { type, value } of formatterFor(timeZone).formatToParts(instant)) {
-    parts[type] = value;
-  }
+  const parts = partsOf(instant, timeZone, false);
   return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+/** "YYYY-MM-DD HH:MM" (24-hour) of an instant in the given timezone, e.g. for CSV exports. */
+export function toLocalDateTime(instant: Date, timeZone: string): string {
+  const parts = partsOf(instant, timeZone, true);
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
 }
 
 /** Whole seconds between two instants (BR-09). Never negative for a valid session. */

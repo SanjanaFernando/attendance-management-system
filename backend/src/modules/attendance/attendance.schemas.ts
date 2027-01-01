@@ -27,5 +27,11 @@ export const listSessionsSchemas = {
   query: z.object({ ...historyQueryShape, employeeId: objectIdSchema.optional() }).strict(),
 };
 
+/** Admin force-close (FR-ATT-07): no body, the close time comes from the server clock. */
+export const forceCloseSchemas = {
+  params: z.object({ sessionId: objectIdSchema }).strict(),
+  body: emptyBodySchema,
+};
+
 export type MyHistoryQuery = z.output<typeof myHistorySchemas.query>;
 export type ListSessionsQuery = z.output<typeof listSessionsSchemas.query>;

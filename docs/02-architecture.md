@@ -1,6 +1,6 @@
 # 02 — Architecture
 
-> **Status:** v1.0, matches the implementation as of T21. Related ADRs: [ADR-001](adr/ADR-001-monorepo-two-apps.md), [ADR-005](adr/ADR-005-layering-without-generic-repositories.md).
+> **Status:** v1.1, matches the implementation as of T26. Related ADRs: [ADR-001](adr/ADR-001-monorepo-two-apps.md), [ADR-005](adr/ADR-005-layering-without-generic-repositories.md).
 
 ## 1. Goals that shape the architecture
 
@@ -135,7 +135,8 @@ backend/
 │   │   ├── jwt.ts                sign/verify with fixed algorithm
 │   │   ├── password.ts           bcrypt hash/verify (dummy hash for login timing added in T07)
 │   │   ├── clock.ts              clock.now(): single source of server time (stubbable in tests)
-│   │   ├── time.ts               toWorkDate(instant, tz) via Intl, durationSeconds(from, to)
+│   │   ├── time.ts               toWorkDate / toLocalDateTime (instant, tz) via Intl, durationSeconds(from, to)
+│   │   ├── csv.ts                RFC 4180 writer with BOM and CSV-injection guard (summary export)
 │   │   ├── validation.ts         shared Zod schemas (objectId, idParams, emptyBody, email, employeeCode, fullName, password policy)
 │   │   ├── pagination.ts         page/limit query shape → skip/limit + meta
 │   │   ├── regex.ts              escapeRegex for user-supplied search terms
@@ -228,7 +229,7 @@ A small in-house middleware writes one JSON line per request (`requestId`, metho
 - Security headers (CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, no `X-Powered-By`) come from `next.config.ts` via `lib/security-headers.ts` (security design T13/T19).
 - Admin filters use an employee dropdown loaded with the API's largest page (100 employees, sorted by name). A searchable picker would replace it at larger sizes.
 - Styling: Tailwind CSS (ships with `create-next-app`, no component library).
-- Data fetching: a typed `apiClient` (`fetch` wrapper that adds the token, parses the envelope, throws a typed `ApiError`, and calls `logout()` on 401). There's no React Query or SWR, because the screens are few and simple. Screens use one small hook, `useApiResource(key, load)` (`lib/use-api-resource.ts`):
+- Data fetching: a typed `apiClient` (`fetch` wrapper that adds the token, parses the envelope, throws a typed `ApiError`, and calls `logout()` on 401, except `401 INVALID_CURRENT_PASSWORD`, which rejects the input rather than the session). `download()` fetches files such as the CSV export with the same token and error handling. There's no React Query or SWR, because the screens are few and simple. Screens use one small hook, `useApiResource(key, load)` (`lib/use-api-resource.ts`):
   - it fetches when `key` changes, and `null` means wait;
   - `loading` is derived from whether the latest finished request matches the current key, so no state is set synchronously in effects;
   - the previous data stays visible while reloading;
@@ -267,10 +268,10 @@ frontend/src/
 │   └── (app)/admin/…                 RequireRole("ADMIN")
 ├── components/                       Button, Table, Pagination, DateRangePicker, StatusBadge…
 ├── features/
-│   ├── auth/                         AuthStore, AuthProvider/useAuth, AppShell, LoginForm
+│   ├── auth/                         AuthStore, AuthProvider/useAuth, AppShell, LoginForm, RequireRole, ChangePasswordForm
 │   ├── attendance/                   attendance-api, today-summary, CheckInOutCard, SessionsTable, SessionStatusBadge
-│   ├── employees/                    EmployeeForm, EmployeesTable
-│   └── reports/                      SummaryTable
+│   ├── employees/                    employees-api, employee-form, EmployeeFields, EmployeeDetail, ResetPasswordSection
+│   └── admin/                        admin-api (sessions, summary, CSV, today, force-close), EmployeeSelect, TodayOverview
 └── lib/
     ├── api-client.ts                 typed fetch wrapper → ApiError (incl. NETWORK_ERROR / BAD_RESPONSE)
     ├── types.ts                      DTO types mirroring 04-api-specification.md
@@ -280,6 +281,8 @@ frontend/src/
     ├── format.ts                     time / work date / duration / clock formatting
     ├── error-message.ts              ApiError → user-facing message (no raw server text)
     ├── use-api-resource.ts           keyed data loading hook
+    ├── password-policy.ts            client mirror of the password policy (feedback only)
+    ├── save-file.ts                  hands a downloaded Blob to the browser (CSV export)
     └── clock.ts                      shared ticking clock for live timers
 ```
 
@@ -334,7 +337,7 @@ Module system: the backend is an ES module package (`"type": "module"`, `module`
 
 ### Frontend
 
-`next`, `react`, `react-dom`, `tailwindcss` + `@tailwindcss/turbopack` (scaffolded defaults, Tailwind v4). Dev: `vitest` for unit tests (API client, auth store, navigation helpers). `@testing-library/react` + `jsdom` are added with the component tests (T25). No other runtime dependencies are planned.
+`next`, `react`, `react-dom`, `tailwindcss` + `@tailwindcss/turbopack` (scaffolded defaults, Tailwind v4). Dev: `vitest` (two projects: `unit` in Node, `components` in jsdom), `@testing-library/react` with its required peer `@testing-library/dom`, and `jsdom`, added for the component tests (T25). `@testing-library/user-event` was deliberately not added: `fireEvent` covers the cases tested. No other runtime dependencies are planned.
 
 The repo-root `package.json` sets `"overrides": { "eslint": "^10.17.0" }`. Several plugins in `eslint-config-next` declare peer ranges that stop at ESLint 9, which made npm hoist ESLint 9 next to the workspaces' ESLint 10. The override keeps one ESLint 10 for both apps.
 

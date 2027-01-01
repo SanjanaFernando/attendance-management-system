@@ -78,6 +78,9 @@ Test configuration: `BCRYPT_COST=4`, a fixed `JWT_SECRET`, `APP_TIMEZONE=Asia/Ko
 | Token issued before password change | 401. The new token works. |
 | Role demoted while token live | Next admin call returns 403 |
 | Change password: wrong current / weak new / same as current | 401 / 400 / 400 |
+| Change password: success | 200 with a new token, old token 401, new password logs in (`change-password.test.ts`) |
+| Change password: two concurrent changes | One 200, one 401 |
+| Change password: rate limit | 429 after MAX failed attempts, counted per user, successes not counted |
 
 ### 6.2 Permission matrix (table-driven)
 
@@ -100,8 +103,8 @@ List: pagination meta, search by partial name/code/email, filters, regex metacha
 Get: 200 / 404 / invalid id 400.
 Update: success. `employeeCode` in body → 400. Duplicate email → 409. Demote self → 409. Demote last admin → 409.
 Deactivate: success with no open session. Success **with** an open session: session CLOSED, `closeReason=DEACTIVATION`, duration set, user's token now 401. Already inactive → 409. Self → 409. Last admin → 409. History still listed afterwards.
-Reactivate: success, can log in again. Already active → 409.
-Reset password: 204, old token 401, new password logs in.
+Reactivate: success, can log in again, pre-deactivation token still 401, history kept and no open session. Already active → 409. Concurrent → one 200. (`employees.reactivate-reset.test.ts`)
+Reset password: 204, old token 401, new password logs in. Works on inactive users (sign-in only after reactivation). Own account → 409 `CANNOT_MODIFY_SELF`. Weak/extra keys → 400.
 
 ### 6.5 Attendance: functional
 
@@ -118,6 +121,7 @@ Reset password: 204, old token 401, new password logs in.
 | Sort order | `workDate` desc, `checkInAt` desc |
 | Admin force-close of an open session | 200, `closeReason ADMIN`, `closedBy` = admin, employee can check in again |
 | Force-close of an already closed session | 409. Unknown id → 404. |
+| Force-close racing the employee's check-out (and a second force-close) | Exactly one 200 (`force-close.test.ts`) |
 
 ### 6.6 Attendance: concurrency (CLAUDE.md requirement)
 
@@ -138,7 +142,8 @@ The concurrency tests run against the real partial unique index (not mocks), whi
 ### 6.7 Reports
 
 Summary: aggregates multiple sessions per day per employee correctly. Open sessions add 0 seconds and set `hasOpenSession`. `exceedsMaxDuration` is true for an open session older than `MAX_SESSION_HOURS`. Filter by `employeeId` and `department`. Deactivated employees' past days are still included. `from`/`to` are required. Pagination plus `grandTotalSeconds`.
-Today: counts and the `currentlyCheckedIn` list are correct. Inactive users are excluded from `activeEmployees`.
+Today (`today.test.ts`): counts and the `currentlyCheckedIn` list are correct. Inactive users are excluded from `activeEmployees` and `attendedToday`. "Today" follows `APP_TIMEZONE`. Forgotten sessions from earlier days are listed, oldest first, flagged past `MAX_SESSION_HOURS` (exact boundary tested).
+CSV export (`summary-export.test.ts`): headers (`text/csv`, attachment filename, `no-store`), BOM and CRLF, exact rows in report order with local times, all rows (no pagination), filters, CSV-injection neutralised, header-only when empty, invalid ranges and pagination params → 400, employees → 403. `csv.test.ts` unit-tests quoting and the formula guard.
 
 ### 6.8 Cross-cutting
 
@@ -162,14 +167,20 @@ Today: counts and the `currentlyCheckedIn` list are correct. Inactive users are 
 | `error-message.test.ts` | User-facing messages, never raw server text |
 | `security-headers.test.ts` | CSP directives (dev vs prod, HTTPS-only upgrade, API origin) and hardening headers |
 
-**Component tests (planned, T25):**
+`api-client.test.ts` also covers file downloads (`download()`, used by the CSV export) and that `401 INVALID_CURRENT_PASSWORD` does **not** sign the user out. `password-policy.test.ts` covers the client mirror of the password policy.
+
+**Component tests (T25), Testing Library + jsdom, in `tests/components/`:**
+
+Components render inside the real `AuthProvider` with an injected `AuthStore` whose `fetch` is a fake API (`render.tsx`), so the real API client, token handling and 401 logic run too. `next/navigation` is mocked where a component redirects. `api-client` itself is covered by its unit tests (bearer token, error envelope, 401 → logout).
 
 | Component | Cases |
 |---|---|
-| `api-client` | Attaches the bearer token. Parses the error envelope into `ApiError`. Calls logout on 401. |
-| `CheckInOutCard` | Shows the check-in button when there's no session. Shows elapsed time and check-out when one is open. Disables the button while a request is in flight (prevents double submit). Shows the message on 409. |
-| `RequireRole` | Redirects a non-admin away from `/admin/*` |
-| `LoginForm` | Validation messages. Shows the generic error on 401. |
+| `CheckInOutCard` | Check-in button with no session. Elapsed time and check-out when open. Button disabled while in flight, so a double click sends one request. Message on 409 (both directions). Generic message on 500. Warning for a session open since an earlier day. |
+| `RequireRole` | Redirects an employee away from an admin page without rendering it. Renders for an admin. Renders nothing before the session is known. |
+| `LoginForm` | Browser validation blocks invalid input before any request. Generic message on 401 (and the password is cleared), validation message on 400, wait time on 429. Trimmed email, redirect to the role's home or a safe `?next=`, external `?next=` ignored. Button disabled while signing in. |
+| `ChangePasswordForm` | Client validation (no request). Same-as-current refused. Success stores the new token and clears the form. Wrong current password keeps the session. API field errors shown on the field. Rate limiting explained. |
+| `ResetPasswordSection` | Policy enforced before calling the API. 204 → success message, field cleared. API errors shown. |
+| `TodayOverview` | Counts and the checked-in list (oldest first, "Open too long", earlier-day sessions). Force-close after confirmation, then reload. Cancel sends nothing. 409 explained. Empty state. |
 
 ## 8. Manual E2E checklist (before submission)
 
@@ -185,7 +196,8 @@ Today: counts and the `currentlyCheckedIn` list are correct. Inactive users are 
 ```bash
 npm test -w backend            # unit + integration
 npm run test:coverage -w backend
-npm test -w frontend
+npm test -w frontend           # unit + component projects
+npx vitest run --project components   # (in frontend/) component tests only
 ```
 
 Coverage target (guidance, not a gate): **≥ 80 % lines** for `src/modules/**/**.service.ts` and `src/middleware/**`. Coverage of `server.ts` and scripts isn't measured.

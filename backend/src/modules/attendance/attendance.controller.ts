@@ -1,11 +1,12 @@
 import type { RequestHandler } from 'express';
 import { requireAuth } from '../../middleware/authenticate.js';
 import { getValidated } from '../../middleware/validate.js';
-import { listSessionsSchemas, myHistorySchemas } from './attendance.schemas.js';
+import { forceCloseSchemas, listSessionsSchemas, myHistorySchemas } from './attendance.schemas.js';
 import {
   type AttendanceSettings,
   checkIn,
   checkOut,
+  forceCloseSession,
   getCurrentAttendance,
   listMySessions,
   listSessions,
@@ -38,7 +39,14 @@ export function createAttendanceController(settings: AttendanceSettings) {
     res.json(await listSessions(query, settings));
   };
 
+  const forceCloseHandler: RequestHandler = async (req, res) => {
+    const { params } = getValidated(req, forceCloseSchemas);
+    const { userId } = requireAuth(req);
+    res.json({ data: await forceCloseSession(params.sessionId, { userId }) });
+  };
+
   return {
+    forceClose: forceCloseHandler,
     checkIn: checkInHandler,
     checkOut: checkOutHandler,
     current: currentHandler,

@@ -33,6 +33,13 @@ const MATRIX: readonly MatrixRow[] = [
   { method: 'GET', route: '/health', url: '/health', access: 'public' },
   { method: 'POST', route: '/auth/login', url: '/auth/login', body: {}, access: 'public' },
   { method: 'GET', route: '/auth/me', url: '/auth/me', access: 'authenticated' },
+  {
+    method: 'PATCH',
+    route: '/auth/me/password',
+    url: '/auth/me/password',
+    body: {},
+    access: 'authenticated',
+  },
 
   { method: 'GET', route: '/employees', url: '/employees?limit=999', access: 'admin' },
   {
@@ -55,6 +62,20 @@ const MATRIX: readonly MatrixRow[] = [
     route: '/employees/:id/deactivate',
     url: `/employees/${SOME_ID}/deactivate`,
     body: { reason: 'x' },
+    access: 'admin',
+  },
+  {
+    method: 'POST',
+    route: '/employees/:id/reactivate',
+    url: `/employees/${SOME_ID}/reactivate`,
+    body: { reason: 'x' },
+    access: 'admin',
+  },
+  {
+    method: 'POST',
+    route: '/employees/:id/reset-password',
+    url: `/employees/${SOME_ID}/reset-password`,
+    body: { newPassword: 'weak' },
     access: 'admin',
   },
 
@@ -83,6 +104,12 @@ const MATRIX: readonly MatrixRow[] = [
     url: '/attendance?employeeId=not-an-id',
     access: 'admin',
   },
+  {
+    method: 'POST',
+    route: '/attendance/:sessionId/force-close',
+    url: '/attendance/not-an-id/force-close',
+    access: 'admin',
+  },
 
   // from/to missing: invalid, so a 403 proves the role check comes first.
   {
@@ -91,6 +118,13 @@ const MATRIX: readonly MatrixRow[] = [
     url: '/reports/attendance-summary',
     access: 'admin',
   },
+  {
+    method: 'GET',
+    route: '/reports/attendance-summary/export',
+    url: '/reports/attendance-summary/export?page=1',
+    access: 'admin',
+  },
+  { method: 'GET', route: '/reports/today', url: '/reports/today?x=1', access: 'admin' },
 ];
 
 // ---------------------------------------------------------------------------------------------------------

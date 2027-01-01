@@ -1,6 +1,6 @@
 import { type ApiClient, createApiClient, isApiError } from '@/lib/api-client';
 import type { TokenStorage } from '@/lib/token-storage';
-import type { LoginResponse, UserDTO } from '@/lib/types';
+import type { LoginResponse, TokenResponse, UserDTO } from '@/lib/types';
 
 /**
  * - loading: restoring a saved session (also the server-side snapshot, so hydration always agrees)
@@ -81,6 +81,19 @@ export class AuthStore {
     this.storage.write(data.accessToken);
     this.set({ status: 'authenticated', user: data.user });
     return data.user;
+  }
+
+  /**
+   * PATCH /auth/me/password. The API revokes every older token, including the current one, and returns
+   * a new one, which replaces the stored token so this tab stays signed in. Other tabs and devices are
+   * signed out on their next request (FR-AUTH-04).
+   */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    const { data } = await this.api.patch<TokenResponse>('/auth/me/password', {
+      body: { currentPassword, newPassword },
+    });
+    this.token = data.accessToken;
+    this.storage.write(data.accessToken);
   }
 
   logout(): void {

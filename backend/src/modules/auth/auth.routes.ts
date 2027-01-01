@@ -2,10 +2,10 @@ import { Router } from 'express';
 import type { AppConfig } from '../../config/env.js';
 import { durationToSeconds } from '../../lib/jwt.js';
 import { authenticate } from '../../middleware/authenticate.js';
-import { loginRateLimit } from '../../middleware/rate-limit.js';
+import { changePasswordRateLimit, loginRateLimit } from '../../middleware/rate-limit.js';
 import { validate } from '../../middleware/validate.js';
 import { createAuthController } from './auth.controller.js';
-import { loginSchemas } from './auth.schemas.js';
+import { changePasswordSchemas, loginSchemas } from './auth.schemas.js';
 
 export function createAuthRouter(config: AppConfig): Router {
   const controller = createAuthController({
@@ -26,7 +26,21 @@ export function createAuthRouter(config: AppConfig): Router {
     controller.login,
   );
 
-  router.get('/auth/me', authenticate({ jwtSecret: config.JWT_SECRET }), controller.me);
+  const requireToken = authenticate({ jwtSecret: config.JWT_SECRET });
+
+  router.get('/auth/me', requireToken, controller.me);
+
+  // authenticate runs first, so the limiter can key on the verified user id rather than on input.
+  router.patch(
+    '/auth/me/password',
+    requireToken,
+    changePasswordRateLimit({
+      max: config.LOGIN_RATE_LIMIT_MAX,
+      windowMinutes: config.LOGIN_RATE_LIMIT_WINDOW_MIN,
+    }),
+    validate(changePasswordSchemas),
+    controller.changePassword,
+  );
 
   return router;
 }

@@ -51,3 +51,35 @@ export const getAttendanceSummary = (api: ApiClient, query: SummaryQuery, signal
     query: { ...query },
     signal,
   });
+
+/** GET /reports/attendance-summary/export: the whole range as CSV, with the same filters. */
+export const downloadSummaryCsv = (
+  api: ApiClient,
+  query: Pick<SummaryQuery, 'from' | 'to' | 'employeeId' | 'department'>,
+) =>
+  api.download('/reports/attendance-summary/export', { query: { ...query }, accept: 'text/csv' });
+
+/** GET /reports/today (API spec §3.19). */
+export interface TodayOverview {
+  workDate: string;
+  activeEmployees: number;
+  attendedToday: number;
+  /** Every open session, oldest first, including forgotten ones from earlier days. */
+  currentlyCheckedIn: {
+    employee: EmployeeRefDTO;
+    sessionId: string;
+    checkInAt: string;
+    exceedsMaxDuration: boolean;
+  }[];
+}
+
+export const getTodayOverview = async (api: ApiClient, signal?: AbortSignal) =>
+  (await api.get<TodayOverview>('/reports/today', { signal })).data;
+
+/** POST /attendance/:sessionId/force-close (API spec §3.17). Closed at server time. */
+export const forceCloseSession = async (api: ApiClient, sessionId: string) =>
+  (
+    await api.post<AdminAttendanceSessionDTO>(
+      `/attendance/${encodeURIComponent(sessionId)}/force-close`,
+    )
+  ).data;

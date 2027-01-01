@@ -20,6 +20,7 @@ const NAV: readonly NavItem[] = [
   { href: '/admin/employees', label: 'Employees', roles: ['ADMIN'] },
   { href: '/admin/attendance', label: 'Attendance', roles: ['ADMIN'] },
   { href: '/admin/reports', label: 'Reports', roles: ['ADMIN'] },
+  { href: '/account/password', label: 'Password', roles: ['EMPLOYEE', 'ADMIN'] },
 ];
 
 /**
@@ -64,25 +65,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex flex-1 flex-col">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-6">
-            <Link href="/" className="text-sm font-bold text-slate-900">
-              <span className="text-amber-600">LessTaxi</span> HR
-            </Link>
-            <nav className="flex items-center gap-4 text-sm">
-              {items.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="text-slate-600 hover:text-slate-900"
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </nav>
-          </div>
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3">
+          <Link href="/" className="text-sm font-bold text-slate-900">
+            <span className="text-amber-600">LessTaxi</span> HR
+          </Link>
+          {/* On phones the nav takes its own row (order-last) and scrolls sideways instead of wrapping. */}
+          <nav
+            aria-label="Main"
+            className="order-last -mx-4 flex w-full items-center gap-4 overflow-x-auto px-4 pb-1 text-sm whitespace-nowrap sm:order-none sm:mx-0 sm:w-auto sm:flex-1 sm:overflow-visible sm:px-0 sm:pb-0"
+          >
+            {items.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="text-slate-600 hover:text-slate-900"
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
           <div className="flex items-center gap-3 text-sm">
-            <span className="text-slate-700">
+            <span className="max-w-40 truncate text-slate-700 sm:max-w-none">
               {user.fullName}
               <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600">
                 {user.role === 'ADMIN' ? 'Admin' : 'Employee'}
@@ -101,7 +104,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:py-8">{children}</main>
     </div>
   );
 }

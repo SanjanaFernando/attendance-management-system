@@ -5,13 +5,18 @@ import { type FormEvent, useState } from 'react';
 import { Alert } from '@/components/Alert';
 import { Button } from '@/components/Button';
 import { Pagination } from '@/components/Pagination';
-import { getAttendanceSummary, type SummaryQuery } from '@/features/admin/admin-api';
+import {
+  downloadSummaryCsv,
+  getAttendanceSummary,
+  type SummaryQuery,
+} from '@/features/admin/admin-api';
 import { EmployeeSelect } from '@/features/admin/EmployeeSelect';
 import { useAuth } from '@/features/auth/auth-context';
 import { APP_TIMEZONE } from '@/lib/config';
 import { monthStart, todayIn } from '@/lib/dates';
 import { errorMessage } from '@/lib/error-message';
 import { formatDuration, formatTime, formatWorkDate } from '@/lib/format';
+import { saveFile } from '@/lib/save-file';
 import { applyQuery, useApiResource } from '@/lib/use-api-resource';
 
 const PAGE_SIZE = 50;
@@ -31,11 +36,34 @@ export default function ReportsPage() {
   const [employeeId, setEmployeeId] = useState('');
   const [department, setDepartment] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const report = useApiResource(JSON.stringify(query), (signal) =>
     getAttendanceSummary(api, query, signal),
   );
   const meta = report.data?.meta;
+
+  /** Exports the applied filters (what the table shows), not unsaved edits in the form. */
+  async function exportCsv() {
+    if (exporting) return;
+    setExporting(true);
+    setExportError(null);
+    try {
+      const { from: f, to: t, employeeId: e, department: d } = query;
+      const { blob, filename } = await downloadSummaryCsv(api, {
+        from: f,
+        to: t,
+        employeeId: e,
+        department: d,
+      });
+      saveFile(blob, filename ?? `attendance-summary_${f}_${t}.csv`);
+    } catch (err) {
+      setExportError(errorMessage(err));
+    } finally {
+      setExporting(false);
+    }
+  }
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,18 +103,28 @@ export default function ReportsPage() {
           </p>
         </div>
         {meta && (
-          <dl className="flex gap-6 text-sm">
-            <div>
-              <dt className="text-slate-500">Employee-days</dt>
-              <dd className="text-lg font-semibold tabular-nums text-slate-900">{meta.total}</dd>
-            </div>
-            <div>
-              <dt className="text-slate-500">Total worked</dt>
-              <dd className="text-lg font-semibold tabular-nums text-slate-900">
-                {formatDuration(meta.grandTotalSeconds)}
-              </dd>
-            </div>
-          </dl>
+          <div className="flex flex-wrap items-end gap-6">
+            <dl className="flex gap-6 text-sm">
+              <div>
+                <dt className="text-slate-500">Employee-days</dt>
+                <dd className="text-lg font-semibold tabular-nums text-slate-900">{meta.total}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Total worked</dt>
+                <dd className="text-lg font-semibold tabular-nums text-slate-900">
+                  {formatDuration(meta.grandTotalSeconds)}
+                </dd>
+              </div>
+            </dl>
+            <Button
+              variant="secondary"
+              onClick={() => void exportCsv()}
+              disabled={exporting || meta.total === 0}
+              title="Every row of the current report, as a spreadsheet file"
+            >
+              {exporting ? 'Exporting…' : 'Download CSV'}
+            </Button>
+          </div>
         )}
       </header>
 
@@ -135,6 +173,7 @@ export default function ReportsPage() {
       </form>
 
       {formError && <Alert tone="error">{formError}</Alert>}
+      {exportError && <Alert tone="error">The export failed: {exportError}</Alert>}
       {report.error !== undefined && (
         <Alert
           tone="error"

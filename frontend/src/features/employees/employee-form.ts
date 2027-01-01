@@ -1,3 +1,4 @@
+import { meetsPasswordPolicy } from '@/lib/password-policy';
 import type { Role, UserDTO } from '@/lib/types';
 import type { CreateEmployeeInput, UpdateEmployeeInput } from './employees-api';
 
@@ -57,16 +58,8 @@ export function validateEmployeeForm(
   if (v.fullName.trim().length < 2)
     errors.fullName = 'Enter the full name (at least 2 characters).';
   if (!/^\S+@\S+\.\S+$/.test(v.email.trim())) errors.email = 'Enter a valid email address.';
-  if (mode === 'create') {
-    const bytes = new TextEncoder().encode(v.password).length;
-    if (
-      v.password.length < 8 ||
-      bytes > 72 ||
-      !/\p{L}/u.test(v.password) ||
-      !/\p{Nd}/u.test(v.password)
-    ) {
-      errors.password = 'Use 8–72 characters with at least one letter and one digit.';
-    }
+  if (mode === 'create' && !meetsPasswordPolicy(v.password)) {
+    errors.password = 'Use 8–72 characters with at least one letter and one digit.';
   }
   if (v.phone.trim() && !/^[0-9+\-() ]{1,20}$/.test(v.phone.trim())) {
     errors.phone = 'Use digits, spaces and + - ( ) only (max 20).';

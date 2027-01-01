@@ -249,3 +249,33 @@ export async function listSessions(
 
   return { data, meta: { ...paginationMeta(query, total), ...range } };
 }
+
+/** The minimal employee reference for a session's owner. Users are never deleted (BR-05). */
+async function employeeRefFor(employeeId: Types.ObjectId): Promise<EmployeeRefDTO> {
+  const employee = await User.findById(employeeId).select('employeeCode fullName status').lean();
+  if (!employee) throw new Error(`Session owner ${employeeId.toString()} is missing`);
+  return toEmployeeRef(employee);
+}
+
+/**
+ * An admin closes someone's open session, typically a forgotten check-out (FR-ATT-07, EC-08). The close
+ * time is the server time, never a client value (A-06), and the session is marked closeReason ADMIN with
+ * closedBy = the admin. Uses the same atomic close as check-out, so it cannot race a concurrent check-out
+ * into closing twice: whichever lands second sees no open session.
+ */
+export async function forceCloseSession(
+  sessionId: string,
+  actor: { userId: string },
+): Promise<AdminAttendanceSessionDTO> {
+  const closed = await closeOpenSession(
+    { sessionId: oid(sessionId) },
+    { reason: 'ADMIN', closedBy: oid(actor.userId) },
+  );
+  if (!closed) {
+    const exists = await AttendanceSession.exists({ _id: oid(sessionId) });
+    throw exists
+      ? new AppError('NO_OPEN_SESSION', 'This session is already closed')
+      : new AppError('NOT_FOUND', 'Attendance session not found');
+  }
+  return { ...toSessionDTO(closed), employee: await employeeRefFor(closed.employeeId) };
+}

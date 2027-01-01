@@ -9,6 +9,8 @@ import {
   deactivateEmployeeSchemas,
   getEmployeeSchemas,
   listEmployeesSchemas,
+  reactivateEmployeeSchemas,
+  resetPasswordSchemas,
   updateEmployeeSchemas,
 } from './users.schemas.js';
 
@@ -30,6 +32,16 @@ export function createUsersRouter(config: AppConfig, apiPrefix: string): Router 
     '/employees/:id/deactivate',
     validate(deactivateEmployeeSchemas),
     controller.deactivate,
+  );
+  router.post(
+    '/employees/:id/reactivate',
+    validate(reactivateEmployeeSchemas),
+    controller.reactivate,
+  );
+  router.post(
+    '/employees/:id/reset-password',
+    validate(resetPasswordSchemas),
+    controller.resetPassword,
   );
 
   return router;

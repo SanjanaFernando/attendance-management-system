@@ -23,12 +23,14 @@ import {
   type DeactivationResult,
   deactivateEmployee,
   getEmployee,
+  reactivateEmployee,
   updateEmployee,
 } from './employees-api';
+import { ResetPasswordSection } from './ResetPasswordSection';
 
 type Notice = { tone: 'success' | 'error' | 'info'; text: string } | null;
 
-/** View and edit one employee, and deactivate them (FR-EMP-04/05/06). */
+/** View and edit one employee, deactivate or reactivate them, reset their password (FR-EMP-04–08). */
 export function EmployeeDetail({ id }: { id: string }) {
   const { api } = useAuth();
   const employee = useApiResource(`employee:${id}`, (signal) => getEmployee(api, id, signal));
@@ -159,6 +161,29 @@ function EmployeeEditor({
     }
   }
 
+  async function reactivate() {
+    if (saving) return;
+    const ok = window.confirm(
+      `Reactivate ${employee.fullName}? They will be able to sign in again with their password.`,
+    );
+    if (!ok) return;
+
+    setSaving(true);
+    setNotice(null);
+    try {
+      await reactivateEmployee(api, employee.id);
+      setNotice({ tone: 'success', text: `${employee.fullName} was reactivated and can sign in.` });
+    } catch (err) {
+      setNotice({
+        tone: 'error',
+        text: errorMessage(err, { ALREADY_ACTIVE: 'This employee is already active.' }),
+      });
+    } finally {
+      setSaving(false);
+      onSaved();
+    }
+  }
+
   const inactive = employee.status === 'INACTIVE';
 
   return (
@@ -180,7 +205,7 @@ function EmployeeEditor({
       </header>
 
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
-      {deactivation && (
+      {deactivation && inactive && (
         <Alert tone="success">
           {employee.fullName} was deactivated and signed out.
           {deactivation.closedSession
@@ -208,27 +233,38 @@ function EmployeeEditor({
         </Button>
       </form>
 
-      <section className="space-y-3 rounded-xl border border-red-200 bg-white p-6 shadow-sm">
-        <h2 className="text-base font-semibold text-slate-900">Deactivate</h2>
-        {inactive ? (
+      {!isSelf && <ResetPasswordSection employee={employee} disabled={saving} />}
+
+      {inactive ? (
+        <section className="space-y-3 rounded-xl border border-emerald-200 bg-white p-6 shadow-sm">
+          <h2 className="text-base font-semibold text-slate-900">Reactivate</h2>
           <p className="text-sm text-slate-600">
-            This employee is inactive: they cannot sign in, and their history is kept. Reactivation
-            arrives with T22.
+            This employee is inactive: they cannot sign in, and their history is kept. Reactivating
+            lets them sign in again with their current password. Reset it first if they have
+            forgotten it.
           </p>
-        ) : isSelf ? (
-          <p className="text-sm text-slate-600">You cannot deactivate your own account.</p>
-        ) : (
-          <>
-            <p className="text-sm text-slate-600">
-              Signs them out immediately and blocks sign-in. Their attendance history is kept, and
-              any open session is closed now.
-            </p>
-            <Button variant="danger" onClick={deactivate} disabled={saving}>
-              Deactivate employee
-            </Button>
-          </>
-        )}
-      </section>
+          <Button variant="success" onClick={reactivate} disabled={saving}>
+            Reactivate employee
+          </Button>
+        </section>
+      ) : (
+        <section className="space-y-3 rounded-xl border border-red-200 bg-white p-6 shadow-sm">
+          <h2 className="text-base font-semibold text-slate-900">Deactivate</h2>
+          {isSelf ? (
+            <p className="text-sm text-slate-600">You cannot deactivate your own account.</p>
+          ) : (
+            <>
+              <p className="text-sm text-slate-600">
+                Signs them out immediately and blocks sign-in. Their attendance history is kept, and
+                any open session is closed now.
+              </p>
+              <Button variant="danger" onClick={deactivate} disabled={saving}>
+                Deactivate employee
+              </Button>
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }

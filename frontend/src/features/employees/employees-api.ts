@@ -54,3 +54,13 @@ export const updateEmployee = async (api: ApiClient, id: string, body: UpdateEmp
 
 export const deactivateEmployee = async (api: ApiClient, id: string) =>
   (await api.post<DeactivationResult>(`/employees/${encodeURIComponent(id)}/deactivate`)).data;
+
+export const reactivateEmployee = async (api: ApiClient, id: string) =>
+  (await api.post<UserDTO>(`/employees/${encodeURIComponent(id)}/reactivate`)).data;
+
+/** 204 No Content. The employee's sessions are revoked (API spec §3.11). */
+export const resetEmployeePassword = async (api: ApiClient, id: string, newPassword: string) => {
+  await api.post<undefined>(`/employees/${encodeURIComponent(id)}/reset-password`, {
+    body: { newPassword },
+  });
+};

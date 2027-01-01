@@ -1,8 +1,8 @@
 import type { RequestHandler } from 'express';
 import { requireAuth } from '../../middleware/authenticate.js';
 import { getValidated } from '../../middleware/validate.js';
-import { loginSchemas } from './auth.schemas.js';
-import { type AuthSettings, getCurrentUser, login } from './auth.service.js';
+import { changePasswordSchemas, loginSchemas } from './auth.schemas.js';
+import { type AuthSettings, changePassword, getCurrentUser, login } from './auth.service.js';
 
 export function createAuthController(settings: AuthSettings) {
   const loginHandler: RequestHandler = async (req, res) => {
@@ -17,5 +17,12 @@ export function createAuthController(settings: AuthSettings) {
     res.set('Cache-Control', 'no-store').json({ data: await getCurrentUser(userId) });
   };
 
-  return { login: loginHandler, me: meHandler };
+  const changePasswordHandler: RequestHandler = async (req, res) => {
+    const { userId } = requireAuth(req);
+    const { body } = getValidated(req, changePasswordSchemas);
+    const token = await changePassword(userId, body, settings);
+    res.set('Cache-Control', 'no-store').json({ data: token });
+  };
+
+  return { login: loginHandler, me: meHandler, changePassword: changePasswordHandler };
 }

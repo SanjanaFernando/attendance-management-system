@@ -173,3 +173,46 @@ export async function deactivateEmployee(id: string, actor: Actor): Promise<Deac
     closedSession: closedSession ? toSessionDTO(closedSession) : null,
   };
 }
+
+/**
+ * Reactivates a deactivated employee (FR-EMP-07, EC-19). History is unchanged, and they start with no
+ * open session (deactivation closed it). Their pre-deactivation tokens stay revoked: deactivation
+ * incremented tokenVersion, so they must log in again. One conditional update, so concurrent requests
+ * reactivate once and the rest get ALREADY_ACTIVE.
+ */
+export async function reactivateEmployee(id: string): Promise<UserDTO> {
+  const reactivated = await User.findOneAndUpdate(
+    { _id: id, status: 'INACTIVE' },
+    { $set: { status: 'ACTIVE', deactivatedAt: null, deactivatedBy: null } },
+    { returnDocument: 'after' },
+  );
+  if (reactivated) return toUserDTO(reactivated);
+
+  if (!(await User.exists({ _id: id }))) throw notFound();
+  throw new AppError('ALREADY_ACTIVE');
+}
+
+/**
+ * Admin sets a temporary password (FR-EMP-08, A-10) and revokes the employee's tokens (BR-13).
+ * Works on inactive employees too, so an account can be prepared before it is reactivated.
+ * Not on the caller's own account: that would let a stolen admin token set a new password without
+ * knowing the current one, so admins change their own password via PATCH /auth/me/password.
+ */
+export async function resetEmployeePassword(
+  id: string,
+  newPassword: string,
+  actor: Actor,
+  options: { bcryptCost: number },
+): Promise<void> {
+  if (id === actor.userId) {
+    throw new AppError('CANNOT_MODIFY_SELF', 'Use change password for your own account');
+  }
+  const result = await User.updateOne(
+    { _id: id },
+    {
+      $set: { passwordHash: await hashPassword(newPassword, options.bcryptCost) },
+      $inc: { tokenVersion: 1 },
+    },
+  );
+  if (result.matchedCount === 0) throw notFound();
+}

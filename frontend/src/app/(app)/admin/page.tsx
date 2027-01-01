@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { TodayOverview } from '@/features/admin/TodayOverview';
 
 const SECTIONS = [
   {
@@ -22,6 +23,7 @@ export default function AdminHomePage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold text-slate-900">Admin</h1>
+      <TodayOverview />
       <div className="grid gap-4 sm:grid-cols-3">
         {SECTIONS.map((s) => (
           <Link

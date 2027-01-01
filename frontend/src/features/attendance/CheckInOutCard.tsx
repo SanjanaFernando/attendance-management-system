@@ -63,7 +63,7 @@ export function CheckInOutCard({
   }
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-6">
         <div>
           <p className="text-sm font-medium text-slate-500">
@@ -89,7 +89,7 @@ export function CheckInOutCard({
           onClick={act}
           disabled={busy}
           aria-busy={busy}
-          className="min-w-40"
+          className="w-full min-w-40 sm:w-auto"
         >
           {busy ? (open ? 'Checking out…' : 'Checking in…') : open ? 'Check out' : 'Check in'}
         </Button>

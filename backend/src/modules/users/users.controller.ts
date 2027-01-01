@@ -6,6 +6,8 @@ import {
   deactivateEmployeeSchemas,
   getEmployeeSchemas,
   listEmployeesSchemas,
+  reactivateEmployeeSchemas,
+  resetPasswordSchemas,
   updateEmployeeSchemas,
 } from './users.schemas.js';
 import {
@@ -13,6 +15,8 @@ import {
   deactivateEmployee,
   getEmployee,
   listEmployees,
+  reactivateEmployee,
+  resetEmployeePassword,
   updateEmployee,
 } from './users.service.js';
 
@@ -48,5 +52,24 @@ export function createUsersController(options: { bcryptCost: number; apiPrefix: 
     res.json({ data: await deactivateEmployee(params.id, { userId }) });
   };
 
-  return { list, create, getOne, update, deactivate };
+  const reactivate: RequestHandler = async (req, res) => {
+    const { params } = getValidated(req, reactivateEmployeeSchemas);
+    res.json({ data: await reactivateEmployee(params.id) });
+  };
+
+  const resetPassword: RequestHandler = async (req, res) => {
+    const { params, body } = getValidated(req, resetPasswordSchemas);
+    const { userId } = requireAuth(req);
+    await resetEmployeePassword(
+      params.id,
+      body.newPassword,
+      { userId },
+      {
+        bcryptCost: options.bcryptCost,
+      },
+    );
+    res.status(204).end();
+  };
+
+  return { list, create, getOne, update, deactivate, reactivate, resetPassword };
 }
