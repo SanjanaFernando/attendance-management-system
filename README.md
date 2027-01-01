@@ -138,7 +138,9 @@ curl http://localhost:4000/api/v1/health
 
 Every endpoint is documented in [docs/04-api-specification.md](docs/04-api-specification.md). The backend logs one line per request: method, path, status, duration and request id. Passwords and tokens are never logged.
 
-A Postman collection covering every endpoint is in [docs/postman/](docs/postman/). In Postman, choose **Import** and add `LessTaxi-HR-Attendance.postman_collection.json` and the two environment files: `LessTaxi-Local.postman_environment.json` (localhost) and `LessTaxi-Production.postman_environment.json` (the Render deployment). Select **LessTaxi Local** or **LessTaxi Production**, fill in the admin and employee credentials, then run the two **Auth → Login** requests. They save the tokens for every other request. If the API changes, regenerate the files with `node docs/postman/build-collection.mjs`.
+All endpoints are also available in the public Postman workspace: [LessTaxi HR & Attendance API](https://go.postman.co/workspace/1996fd21-064c-4b6a-88e3-58d13b2f8c1f). Fork the collection from there to try it against the deployed API (`https://lesstaxi-api.onrender.com/api/v1`).
+
+The same collection is in [docs/postman/](docs/postman/) for importing by hand. In Postman, choose **Import** and add `LessTaxi-HR-Attendance.postman_collection.json` and the two environment files: `LessTaxi-Local.postman_environment.json` (localhost) and `LessTaxi-Production.postman_environment.json` (the Render deployment). Select **LessTaxi Local** or **LessTaxi Production**, fill in the admin and employee credentials, then run the two **Auth → Login** requests. They save the tokens for every other request. If the API changes, regenerate the files with `node docs/postman/build-collection.mjs`.
 
 ## Testing and quality checks
 
@@ -282,6 +284,7 @@ The app deploys through the provider websites, with no CLI needed: **MongoDB Atl
 | [02 Architecture](docs/02-architecture.md) | System and module structure, request lifecycle, frontend design, dependencies |
 | [03 Database design](docs/03-database-design.md) | Collections, indexes, constraints, atomic operations |
 | [04 API specification](docs/04-api-specification.md) | Endpoints, request/response contracts, error codes |
+| [Postman workspace](https://go.postman.co/workspace/1996fd21-064c-4b6a-88e3-58d13b2f8c1f) | Public workspace with every endpoint, ready to fork and run ([local copy](docs/postman/)) |
 | [05 Security design](docs/05-security-design.md) | Auth flows, authorization model, threat model, verified checklist |
 | [06 Testing strategy](docs/06-testing-strategy.md) | Test pyramid, tooling, test catalogue including concurrency |
 | [07 Implementation tasks](docs/07-implementation-roadmap.md) | Task list with priorities, dependencies and status |
