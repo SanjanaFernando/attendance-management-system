@@ -1,9 +1,7 @@
 import type { InputHTMLAttributes, SelectHTMLAttributes } from 'react';
-
-const CONTROL =
-  'block w-full rounded-md border px-3 py-2 text-sm text-slate-900 shadow-sm focus:outline-none focus:ring-2 disabled:bg-slate-50 disabled:text-slate-500';
-const OK = 'border-slate-300 focus:border-amber-500 focus:ring-amber-500/30';
-const BAD = 'border-red-400 focus:border-red-500 focus:ring-red-500/30';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
 
 interface FieldFrameProps {
   id: string;
@@ -16,19 +14,19 @@ interface FieldFrameProps {
 
 function FieldFrame({ id, label, error, hint, required, children }: FieldFrameProps) {
   return (
-    <div className="space-y-1">
-      <label htmlFor={id} className="block text-sm font-medium text-slate-700">
+    <div className="grid content-start gap-1.5">
+      <Label htmlFor={id}>
         {label}
-        {required && <span className="text-red-600"> *</span>}
-      </label>
+        {required && <span className="text-destructive"> *</span>}
+      </Label>
       {children}
       {error ? (
-        <p id={`${id}-error`} className="text-xs text-red-600">
+        <p id={`${id}-error`} className="text-[13px] text-destructive-text">
           {error}
         </p>
       ) : (
         hint && (
-          <p id={`${id}-hint`} className="text-xs text-slate-500">
+          <p id={`${id}-hint`} className="text-[13px] text-muted-foreground">
             {hint}
           </p>
         )
@@ -44,23 +42,24 @@ type TextFieldProps = InputHTMLAttributes<HTMLInputElement> & {
   hint?: string;
 };
 
+/** Labelled input with hint or error text wired up through aria-describedby. */
 export function TextField({ id, label, error, hint, required, ...input }: TextFieldProps) {
   return (
     <FieldFrame id={id} label={label} error={error} hint={hint} required={required}>
-      <input
+      <Input
         id={id}
         name={id}
         required={required}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
-        className={`${CONTROL} ${error ? BAD : OK}`}
+        className="bg-card"
         {...input}
       />
     </FieldFrame>
   );
 }
 
-type SelectFieldProps = SelectHTMLAttributes<HTMLSelectElement> & {
+type SelectFieldProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'size'> & {
   id: string;
   label: string;
   error?: string;
@@ -78,16 +77,18 @@ export function SelectField({
 }: SelectFieldProps) {
   return (
     <FieldFrame id={id} label={label} error={error} hint={hint} required={required}>
-      <select
+      <NativeSelect
         id={id}
         name={id}
         required={required}
         aria-invalid={error ? true : undefined}
-        className={`${CONTROL} ${error ? BAD : OK}`}
+        aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
+        wrapperClassName="w-full"
+        className="bg-card"
         {...select}
       >
         {children}
-      </select>
+      </NativeSelect>
     </FieldFrame>
   );
 }

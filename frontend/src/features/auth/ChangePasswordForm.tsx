@@ -2,7 +2,7 @@
 
 import { type FormEvent, useState } from 'react';
 import { Alert } from '@/components/Alert';
-import { Button } from '@/components/Button';
+import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/Field';
 import { errorMessage } from '@/lib/error-message';
 import { fieldErrors } from '@/lib/field-errors';

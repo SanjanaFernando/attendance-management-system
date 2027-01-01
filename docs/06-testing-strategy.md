@@ -161,7 +161,8 @@ CSV export (`summary-export.test.ts`): headers (`text/csv`, attachment filename,
 | `api-client.test.ts` | URL/query building, bearer token, JSON bodies, envelopes, `ApiError` mapping (`NETWORK_ERROR`, `BAD_RESPONSE`), `Retry-After`, 401 → `onUnauthorized` only when a token was sent, abort |
 | `auth-store.test.ts` | Session restore via `/auth/me`, revoked token → anonymous, API down → `unreachable` and retry, login/logout, 401 mid-session ends the session |
 | `navigation.test.ts` | Role home pages, `safeNextPath` open-redirect guard, login error messages |
-| `format.test.ts`, `dates.test.ts` | Company-timezone display, work dates, durations, live clock, today/month start |
+| `format.test.ts`, `dates.test.ts` | Company-timezone display, work dates, durations, live clock, today/month start, month end (leap years), month stepping across years, the report's month range (stops at today) |
+| `nav-items.test.ts` | Sidebar links per role (no admin links or empty Admin section for employees), active-link matching for nested pages without false prefixes |
 | `today-summary.test.ts` | Worked-today totals with live time, and forgotten sessions from earlier days |
 | `employee-form.test.ts` | Client validation, create/patch bodies (changed fields only, `null` to clear), API error → field mapping |
 | `error-message.test.ts` | User-facing messages, never raw server text |
@@ -179,8 +180,8 @@ Components render inside the real `AuthProvider` with an injected `AuthStore` wh
 | `RequireRole` | Redirects an employee away from an admin page without rendering it. Renders for an admin. Renders nothing before the session is known. |
 | `LoginForm` | Browser validation blocks invalid input before any request. Generic message on 401 (and the password is cleared), validation message on 400, wait time on 429. Trimmed email, redirect to the role's home or a safe `?next=`, external `?next=` ignored. Button disabled while signing in. |
 | `ChangePasswordForm` | Client validation (no request). Same-as-current refused. Success stores the new token and clears the form. Wrong current password keeps the session. API field errors shown on the field. Rate limiting explained. |
-| `ResetPasswordSection` | Policy enforced before calling the API. 204 → success message, field cleared. API errors shown. |
-| `TodayOverview` | Counts and the checked-in list (oldest first, "Open too long", earlier-day sessions). Force-close after confirmation, then reload. Cancel sends nothing. 409 explained. Empty state. |
+| `ResetPasswordSection` | Policy enforced before calling the API. Confirmation dialog before sending; Cancel sends nothing and keeps the typed password. 204 → success message, field cleared. API errors shown. |
+| `TodayOverview` | Counts and the checked-in list (oldest first, "Open too long", earlier-day sessions). Force-close only after confirming in the dialog (nothing is sent before), then reload. Cancel closes the dialog and sends nothing. 409 explained. Empty state. |
 | `useAutoRefresh` | Refreshes on each interval while the tab is visible. Pauses while hidden and refreshes at once when shown again. Stops after unmount. |
 
 ## 7a. Browser smoke test (Playwright, T28)

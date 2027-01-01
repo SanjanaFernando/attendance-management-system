@@ -13,6 +13,7 @@ A record is never edited once it is **Accepted**. To change a decision, add a ne
 | [ADR-006](ADR-006-work-date-and-timezone.md) | Company timezone and stored `workDate` | Accepted |
 | [ADR-007](ADR-007-soft-deactivation.md) | Soft deactivation, no hard deletes | Accepted |
 | [ADR-008](ADR-008-testing-stack.md) | Vitest + Supertest + mongodb-memory-server | Accepted |
+| [ADR-009](ADR-009-ui-component-system.md) | shadcn/ui on Radix, design tokens and CSS-only motion | Accepted |
 
 Template:
 

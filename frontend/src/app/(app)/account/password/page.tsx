@@ -1,18 +1,30 @@
+import { KeyRound } from 'lucide-react';
+import { PageHeader } from '@/components/app/PageHeader';
+import { Card } from '@/components/ui/card';
 import { ChangePasswordForm } from '@/features/auth/ChangePasswordForm';
 
 /** Change own password (FR-UI-07). Available to every signed-in user. */
 export default function ChangePasswordPage() {
   return (
-    <div className="mx-auto max-w-md space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-slate-900">Change password</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Changing your password signs you out everywhere else.
-        </p>
-      </header>
-      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+    <div className="mx-auto max-w-lg space-y-6">
+      <PageHeader
+        title="Change password"
+        description="Changing your password signs you out everywhere else."
+      />
+      <Card className="gap-5 p-6">
+        <div className="flex items-start gap-3">
+          <span
+            aria-hidden="true"
+            className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-info-soft text-primary"
+          >
+            <KeyRound className="size-4" />
+          </span>
+          <p className="text-sm text-muted-foreground">
+            Enter your current password, then choose a new one. You stay signed in on this device.
+          </p>
+        </div>
         <ChangePasswordForm />
-      </section>
+      </Card>
     </div>
   );
 }

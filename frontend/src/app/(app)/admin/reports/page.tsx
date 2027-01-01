@@ -1,36 +1,85 @@
 'use client';
 
+import {
+  ChartNoAxesColumn,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Download,
+  Timer,
+  UsersRound,
+} from 'lucide-react';
 import Link from 'next/link';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, Fragment, useState } from 'react';
+import { DataTable } from '@/components/app/DataTable';
+import { EmptyState } from '@/components/app/EmptyState';
+import { DateRangeFilter, FilterBar, FilterField } from '@/components/app/FilterBar';
+import { InitialsAvatar } from '@/components/app/InitialsAvatar';
+import { PageHeader } from '@/components/app/PageHeader';
+import { StatCard, StatGrid } from '@/components/app/StatCard';
+import { StatusBadge } from '@/components/app/StatusBadge';
 import { Alert } from '@/components/Alert';
-import { Button } from '@/components/Button';
 import { Pagination } from '@/components/Pagination';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import {
   downloadSummaryCsv,
   getAttendanceSummary,
   type SummaryQuery,
+  type SummaryRow,
 } from '@/features/admin/admin-api';
+import { DaySessions } from '@/features/admin/DaySessions';
 import { EmployeeSelect } from '@/features/admin/EmployeeSelect';
 import { useAuth } from '@/features/auth/auth-context';
 import { APP_TIMEZONE } from '@/lib/config';
-import { monthStart, todayIn } from '@/lib/dates';
+import { addMonths, monthRange, todayIn } from '@/lib/dates';
 import { errorMessage } from '@/lib/error-message';
 import { formatDuration, formatTime, formatWorkDate } from '@/lib/format';
 import { saveFile } from '@/lib/save-file';
+import { cn } from '@/lib/utils';
 import { applyQuery, useApiResource } from '@/lib/use-api-resource';
 
 const PAGE_SIZE = 50;
+const COLUMNS = 7;
 
-function defaultRange(): { from: string; to: string } {
+const monthLabel = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  month: 'long',
+  year: 'numeric',
+});
+const formatMonth = (yearMonth: string) => monthLabel.format(new Date(`${yearMonth}-01T00:00:00Z`));
+
+function initialState() {
   const today = todayIn(APP_TIMEZONE);
-  return { from: monthStart(today), to: today };
+  const month = today.slice(0, 7);
+  return { today, month, ...monthRange(month, today) };
 }
 
-/** Attendance summary per employee per day (FR-REP-01, FR-UI-05). Defaults to this month so far. */
+const rowKey = (row: SummaryRow) => `${row.workDate}:${row.employee.id}`;
+
+/**
+ * Attendance summary per employee per day (FR-REP-01, FR-UI-05). Defaults to this month so far. A
+ * month picker fills the same from/to filters the API takes; a custom range is still available.
+ */
 export default function ReportsPage() {
   const { api } = useAuth();
-  const [initial] = useState(defaultRange);
-  const [query, setQuery] = useState<SummaryQuery>({ ...initial, page: 1, limit: PAGE_SIZE });
+  const [initial] = useState(initialState);
+  const [mode, setMode] = useState<'month' | 'custom'>('month');
+  const [month, setMonth] = useState(initial.month);
+  const [query, setQuery] = useState<SummaryQuery>({
+    from: initial.from,
+    to: initial.to,
+    page: 1,
+    limit: PAGE_SIZE,
+  });
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
   const [employeeId, setEmployeeId] = useState('');
@@ -38,6 +87,7 @@ export default function ReportsPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 
   const report = useApiResource(JSON.stringify(query), (signal) =>
     getAttendanceSummary(api, query, signal),
@@ -65,22 +115,22 @@ export default function ReportsPage() {
     }
   }
 
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!from || !to) {
+  function run(nextFrom: string, nextTo: string) {
+    if (!nextFrom || !nextTo) {
       setFormError('Choose both a start and an end date.');
       return;
     }
-    if (from > to) {
+    if (nextFrom > nextTo) {
       setFormError('The start date must be on or before the end date.');
       return;
     }
     setFormError(null);
+    setExpanded(new Set());
     applyQuery(
       query,
       {
-        from,
-        to,
+        from: nextFrom,
+        to: nextTo,
         employeeId: employeeId || undefined,
         department: department.trim() || undefined,
         page: 1,
@@ -91,86 +141,145 @@ export default function ReportsPage() {
     );
   }
 
+  function apply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    run(from, to);
+  }
+
+  /** Picking a month runs the report right away, with the employee and department in the form. */
+  function chooseMonth(next: string) {
+    if (!/^\d{4}-\d{2}$/.test(next) || next > initial.month) return;
+    const range = monthRange(next, todayIn(APP_TIMEZONE));
+    setMonth(next);
+    setFrom(range.from);
+    setTo(range.to);
+    run(range.from, range.to);
+  }
+
+  function toggle(key: string) {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  const rows = report.data?.data ?? [];
+  const average = meta && meta.total > 0 ? meta.grandTotalSeconds / meta.total : 0;
+
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Attendance report</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {meta
-              ? `${formatWorkDate(meta.from)} – ${formatWorkDate(meta.to)}`
-              : 'Worked time per employee per day'}
-          </p>
-        </div>
-        {meta && (
-          <div className="flex flex-wrap items-end gap-6">
-            <dl className="flex gap-6 text-sm">
-              <div>
-                <dt className="text-slate-500">Employee-days</dt>
-                <dd className="text-lg font-semibold tabular-nums text-slate-900">{meta.total}</dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Total worked</dt>
-                <dd className="text-lg font-semibold tabular-nums text-slate-900">
-                  {formatDuration(meta.grandTotalSeconds)}
-                </dd>
-              </div>
-            </dl>
-            <Button
-              variant="secondary"
-              onClick={() => void exportCsv()}
-              disabled={exporting || meta.total === 0}
-              title="Every row of the current report, as a spreadsheet file"
-            >
-              {exporting ? 'Exporting…' : 'Download CSV'}
-            </Button>
-          </div>
-        )}
-      </header>
+      <PageHeader
+        title="Attendance report"
+        description={
+          meta
+            ? `${mode === 'month' && meta.from.startsWith(month) ? `${formatMonth(month)} · ` : ''}${formatWorkDate(meta.from)} – ${formatWorkDate(meta.to)}`
+            : 'Worked time per employee per day'
+        }
+        actions={
+          <Button
+            variant="outline"
+            onClick={() => void exportCsv()}
+            disabled={exporting || !meta || meta.total === 0}
+            title="Every row of the current report, as a spreadsheet file"
+          >
+            <Download aria-hidden="true" />
+            {exporting ? 'Exporting…' : 'Download CSV'}
+          </Button>
+        }
+      />
 
-      <form
+      <FilterBar
         onSubmit={apply}
-        className="flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+        hint="Open sessions count 0 until they are closed. Ranges can span up to 366 days."
       >
-        <label className="text-sm">
-          <span className="mb-1 block font-medium text-slate-700">From</span>
-          <input
-            type="date"
+        <div className="grid gap-1.5">
+          <span className="text-xs font-medium text-muted-foreground" id="period-label">
+            Period
+          </span>
+          <div
+            role="group"
+            aria-labelledby="period-label"
+            className="inline-flex h-9 rounded-md border bg-muted/40 p-0.5"
+          >
+            {(['month', 'custom'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={mode === m}
+                onClick={() => setMode(m)}
+                className={cn(
+                  'rounded-[5px] px-3 text-sm font-medium transition-colors duration-150 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+                  mode === m
+                    ? 'bg-card text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {m === 'month' ? 'Month' : 'Custom range'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {mode === 'month' ? (
+          <FilterField label="Month" htmlFor="report-month">
+            <div className="flex items-center gap-1">
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Previous month"
+                onClick={() => chooseMonth(addMonths(month, -1))}
+                disabled={report.loading}
+              >
+                <ChevronLeft aria-hidden="true" />
+              </Button>
+              <Input
+                id="report-month"
+                type="month"
+                value={month}
+                max={initial.month}
+                onChange={(e) => chooseMonth(e.target.value)}
+                className="w-auto"
+              />
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Next month"
+                onClick={() => chooseMonth(addMonths(month, 1))}
+                disabled={report.loading || month >= initial.month}
+              >
+                <ChevronRight aria-hidden="true" />
+              </Button>
+            </div>
+          </FilterField>
+        ) : (
+          <DateRangeFilter
+            from={from}
+            to={to}
+            onFromChange={setFrom}
+            onToChange={setTo}
             required
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-1.5"
+            idPrefix="report"
           />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block font-medium text-slate-700">To</span>
-          <input
-            type="date"
-            required
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-1.5"
-          />
-        </label>
+        )}
+
         <EmployeeSelect value={employeeId} onChange={setEmployeeId} />
-        <label className="text-sm">
-          <span className="mb-1 block font-medium text-slate-700">Department</span>
-          <input
+        <FilterField label="Department" htmlFor="report-department">
+          <Input
+            id="report-department"
             type="text"
             value={department}
             onChange={(e) => setDepartment(e.target.value)}
             placeholder="Exact name, e.g. Operations"
             maxLength={100}
-            className="rounded-md border border-slate-300 px-3 py-1.5"
+            className="w-56"
           />
-        </label>
+        </FilterField>
         <Button type="submit" disabled={report.loading}>
           {report.loading ? 'Running…' : 'Run report'}
         </Button>
-        <p className="w-full text-xs text-slate-500">
-          Open sessions count 0 until they are closed. Ranges can span up to 366 days.
-        </p>
-      </form>
+      </FilterBar>
 
       {formError && <Alert tone="error">{formError}</Alert>}
       {exportError && <Alert tone="error">The export failed: {exportError}</Alert>}
@@ -178,7 +287,7 @@ export default function ReportsPage() {
         <Alert
           tone="error"
           action={
-            <Button variant="secondary" size="sm" onClick={report.reload}>
+            <Button variant="outline" size="sm" onClick={report.reload}>
               Retry
             </Button>
           }
@@ -189,83 +298,155 @@ export default function ReportsPage() {
         </Alert>
       )}
 
-      <section
-        className={`space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm ${report.loading ? 'opacity-60' : ''}`}
-        aria-busy={report.loading}
-      >
-        {!report.data ? (
-          <p className="py-6 text-center text-sm text-slate-400">Loading…</p>
-        ) : report.data.data.length === 0 ? (
-          <p className="py-6 text-center text-sm text-slate-500">No attendance in this period.</p>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-sm">
-                <thead>
-                  <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    <th className="py-2 pr-4">Date</th>
-                    <th className="py-2 pr-4">Employee</th>
-                    <th className="py-2 pr-4 text-right">Sessions</th>
-                    <th className="py-2 pr-4 text-right">Worked</th>
-                    <th className="py-2 pr-4">First in</th>
-                    <th className="py-2 pr-4">Last out</th>
-                    <th className="py-2">Flags</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {report.data.data.map((row) => (
-                    <tr key={`${row.workDate}:${row.employee.id}`} className="text-slate-700">
-                      <td className="whitespace-nowrap py-2 pr-4">
-                        {formatWorkDate(row.workDate)}
-                      </td>
-                      <td className="py-2 pr-4">
-                        <Link
-                          href={`/admin/employees/${row.employee.id}`}
-                          className="font-medium text-slate-900 hover:text-amber-700"
-                        >
-                          {row.employee.fullName}
-                        </Link>
-                        <span className="ml-2 font-mono text-xs text-slate-500">
-                          {row.employee.employeeCode}
-                          {row.employee.status === 'INACTIVE' && ' · inactive'}
-                        </span>
-                      </td>
-                      <td className="py-2 pr-4 text-right tabular-nums">{row.sessions}</td>
-                      <td className="py-2 pr-4 text-right tabular-nums">
-                        {formatDuration(row.totalSeconds)}
-                      </td>
-                      <td className="py-2 pr-4 tabular-nums">
-                        {formatTime(row.firstCheckInAt, APP_TIMEZONE)}
-                      </td>
-                      <td className="py-2 pr-4 tabular-nums">
-                        {row.lastCheckOutAt ? formatTime(row.lastCheckOutAt, APP_TIMEZONE) : '—'}
-                      </td>
-                      <td className="space-x-1 py-2">
-                        {row.exceedsMaxDuration ? (
-                          <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 ring-1 ring-inset ring-red-200">
-                            Open too long
-                          </span>
-                        ) : (
-                          row.hasOpenSession && (
-                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200">
-                              In progress
-                            </span>
-                          )
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <Pagination
-              meta={report.data.meta}
-              disabled={report.loading}
-              onPage={(page) => setQuery((q) => ({ ...q, page }))}
+      {meta && (
+        <StatGrid className="lg:grid-cols-3">
+          <StatCard
+            label="Total worked"
+            value={formatDuration(meta.grandTotalSeconds)}
+            hint="Closed sessions, whole period"
+            icon={Clock}
+            tone="blue"
+          />
+          <StatCard
+            label="Employee-days"
+            value={meta.total}
+            hint="Days with at least one session"
+            icon={UsersRound}
+            tone="teal"
+          />
+          <StatCard
+            label="Average per employee-day"
+            value={meta.total > 0 ? formatDuration(average) : '—'}
+            icon={Timer}
+            tone="navy"
+            className="col-span-2 lg:col-span-1"
+          />
+        </StatGrid>
+      )}
+
+      <DataTable
+        ready={report.data !== undefined}
+        loading={report.loading}
+        skeletonColumns={COLUMNS}
+        empty={
+          rows.length === 0 && (
+            <EmptyState
+              icon={ChartNoAxesColumn}
+              title="No attendance in this period."
+              description="Try another month, or clear the employee and department filters."
             />
-          </>
-        )}
-      </section>
+          )
+        }
+        footer={
+          meta && (
+            <Pagination
+              meta={meta}
+              disabled={report.loading}
+              onPage={(page) => {
+                setExpanded(new Set());
+                setQuery((q) => ({ ...q, page }));
+              }}
+            />
+          )
+        }
+      >
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Date</TableHead>
+              <TableHead>Employee</TableHead>
+              <TableHead className="text-right">Sessions</TableHead>
+              <TableHead className="text-right">Worked</TableHead>
+              <TableHead>First in</TableHead>
+              <TableHead>Last out</TableHead>
+              <TableHead>Flags</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => {
+              const key = rowKey(row);
+              const open = expanded.has(key);
+              const panelId = `day-${key.replace(/[^a-zA-Z0-9-]/g, '-')}`;
+              return (
+                <Fragment key={key}>
+                  <TableRow className={cn(open && 'bg-muted/40 hover:bg-muted/40')}>
+                    <TableCell>
+                      <button
+                        type="button"
+                        onClick={() => toggle(key)}
+                        aria-expanded={open}
+                        aria-controls={panelId}
+                        className="-mx-1.5 inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 font-medium text-foreground transition-colors hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                      >
+                        <ChevronRight
+                          aria-hidden="true"
+                          className={cn(
+                            'size-4 text-muted-foreground transition-transform duration-200',
+                            open && 'rotate-90',
+                          )}
+                        />
+                        {formatWorkDate(row.workDate)}
+                        <span className="sr-only">
+                          {open ? ', hide sessions' : ', show sessions'}
+                        </span>
+                      </button>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2.5">
+                        <InitialsAvatar name={row.employee.fullName} size="sm" />
+                        <div className="min-w-0">
+                          <Link
+                            href={`/admin/employees/${row.employee.id}`}
+                            className="font-medium text-foreground hover:text-primary hover:underline"
+                          >
+                            {row.employee.fullName}
+                          </Link>
+                          <p className="font-mono text-xs text-muted-foreground">
+                            {row.employee.employeeCode}
+                            {row.employee.status === 'INACTIVE' && ' · inactive'}
+                          </p>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{row.sessions}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
+                      {formatDuration(row.totalSeconds)}
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      {formatTime(row.firstCheckInAt, APP_TIMEZONE)}
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      {row.lastCheckOutAt ? formatTime(row.lastCheckOutAt, APP_TIMEZONE) : '—'}
+                    </TableCell>
+                    <TableCell>
+                      {row.exceedsMaxDuration ? (
+                        <StatusBadge tone="danger">Open too long</StatusBadge>
+                      ) : (
+                        row.hasOpenSession && (
+                          <StatusBadge tone="success" dot>
+                            In progress
+                          </StatusBadge>
+                        )
+                      )}
+                    </TableCell>
+                  </TableRow>
+                  {open && (
+                    <TableRow className="bg-muted/20 hover:bg-muted/20">
+                      <TableCell
+                        id={panelId}
+                        colSpan={COLUMNS}
+                        className="px-4 py-3 pl-11 whitespace-normal duration-200 motion-safe:animate-in motion-safe:fade-in-0"
+                      >
+                        <DaySessions employeeId={row.employee.id} workDate={row.workDate} />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </Fragment>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </DataTable>
     </div>
   );
 }

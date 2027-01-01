@@ -3,8 +3,11 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
+import { toast } from 'sonner';
+import { PageHeader } from '@/components/app/PageHeader';
 import { Alert } from '@/components/Alert';
-import { Button } from '@/components/Button';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { useAuth } from '@/features/auth/auth-context';
 import {
   EMPTY_FORM,
@@ -42,6 +45,9 @@ export default function NewEmployeePage() {
       setValues(EMPTY_FORM);
       setErrors({});
       setSaving(false);
+      toast.success(`${created.fullName} was added`, {
+        description: 'Share the temporary password with them securely.',
+      });
       router.push(`/admin/employees/${created.id}`);
     } catch (err) {
       const byField = fieldErrors(err);
@@ -53,37 +59,37 @@ export default function NewEmployeePage() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <Link href="/admin/employees" className="text-sm text-slate-500 hover:text-slate-700">
-          ← Employees
-        </Link>
-        <h1 className="mt-1 text-2xl font-semibold text-slate-900">New employee</h1>
-      </header>
+      <PageHeader
+        back={{ href: '/admin/employees', label: 'Employees' }}
+        title="New employee"
+        description="Creates an account the employee can sign in with straight away."
+      />
 
-      <form
-        onSubmit={submit}
-        noValidate
-        className="space-y-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
-      >
-        <EmployeeFields
-          values={values}
-          errors={errors}
-          onChange={(patch) => setValues((v) => ({ ...v, ...patch }))}
-          mode="create"
-          disabled={saving}
-        />
-        {formError && <Alert tone="error">{formError}</Alert>}
-        <div className="flex gap-3">
-          <Button type="submit" disabled={saving}>
-            {saving ? 'Creating…' : 'Create employee'}
-          </Button>
-          <Link
-            href="/admin/employees"
-            className="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Cancel
-          </Link>
-        </div>
+      <form onSubmit={submit} noValidate>
+        <Card className="gap-0 py-0">
+          <div className="p-5 sm:p-6">
+            <EmployeeFields
+              values={values}
+              errors={errors}
+              onChange={(patch) => setValues((v) => ({ ...v, ...patch }))}
+              mode="create"
+              disabled={saving}
+            />
+          </div>
+          {formError && (
+            <div className="px-5 pb-5 sm:px-6">
+              <Alert tone="error">{formError}</Alert>
+            </div>
+          )}
+          <div className="flex flex-wrap justify-end gap-3 border-t bg-muted/30 px-5 py-4 sm:px-6">
+            <Button asChild variant="outline">
+              <Link href="/admin/employees">Cancel</Link>
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Creating…' : 'Create employee'}
+            </Button>
+          </div>
+        </Card>
       </form>
     </div>
   );

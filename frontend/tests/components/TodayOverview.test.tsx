@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type TodayOverview as Overview } from '@/features/admin/admin-api';
 import { TodayOverview } from '@/features/admin/TodayOverview';
 import { apiError, json, makeUser, renderWithApi, type Responder, signedIn } from './render';
@@ -32,10 +32,12 @@ const overview: Overview = {
   ],
 };
 
-let confirm: ReturnType<typeof vi.spyOn>;
-beforeEach(() => {
-  confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-});
+/** Answers the confirmation dialog that replaced window.confirm (ADR-009). */
+async function answerDialog(button: 'Force close' | 'Cancel') {
+  const dialog = await screen.findByRole('alertdialog');
+  expect(within(dialog).getByText(/will end at the current time/)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: button }));
+}
 
 async function setup(
   onForceClose: Responder = () => json(200, { data: { durationSeconds: 3600 } }),
@@ -83,6 +85,8 @@ describe('<TodayOverview>', () => {
     const { requests } = await setup();
 
     fireEvent.click(within(rowOf('Ravi Kumar')).getByRole('button', { name: 'Force close' }));
+    expect(requests.filter((r) => r.method === 'POST')).toHaveLength(0);
+    await answerDialog('Force close');
 
     expect(await screen.findByText(/Closed Ravi Kumar's session after 1h 00m/)).toBeTruthy();
     expect(requests).toContainEqual(
@@ -92,17 +96,19 @@ describe('<TodayOverview>', () => {
   });
 
   it('does nothing when the confirmation is cancelled', async () => {
-    confirm.mockReturnValue(false);
     const { requests } = await setup();
 
     fireEvent.click(within(rowOf('Asha Rao')).getByRole('button', { name: 'Force close' }));
+    await answerDialog('Cancel');
 
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(requests.filter((r) => r.method === 'POST')).toHaveLength(0);
   });
 
   it('explains when the employee had already checked out (409)', async () => {
     await setup(() => apiError(409, 'NO_OPEN_SESSION'));
     fireEvent.click(within(rowOf('Asha Rao')).getByRole('button', { name: 'Force close' }));
+    await answerDialog('Force close');
     expect(await screen.findByText(/Asha Rao had already checked out/)).toBeTruthy();
   });
 

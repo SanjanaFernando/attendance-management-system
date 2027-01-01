@@ -1,4 +1,7 @@
-/** Centered status block for loading, redirecting and error states. */
+/**
+ * Centered status block for loading, redirecting and error states. A plain <div>, not <main>: it is
+ * also rendered inside the signed-in shell's <main> (e.g. by RequireRole), and landmarks must not nest.
+ */
 export function FullPageMessage({
   title,
   children,
@@ -7,11 +10,11 @@ export function FullPageMessage({
   children?: React.ReactNode;
 }) {
   return (
-    <main className="flex flex-1 items-center justify-center px-4 py-16">
+    <div className="flex flex-1 items-center justify-center px-4 py-16">
       <div className="max-w-sm text-center" role="status" aria-live="polite">
-        <p className="text-base font-medium text-slate-700">{title}</p>
-        {children && <div className="mt-4 text-sm text-slate-500">{children}</div>}
+        <p className="text-base font-medium text-foreground">{title}</p>
+        {children && <div className="mt-3 text-sm text-muted-foreground">{children}</div>}
       </div>
-    </main>
+    </div>
   );
 }

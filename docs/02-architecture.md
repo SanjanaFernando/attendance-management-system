@@ -223,7 +223,7 @@ A small in-house middleware writes one JSON line per request (`requestId`, metho
 - Next.js App Router with TypeScript `strict`. **Client components** fetch from the Express API. Next.js server actions and route handlers are not used for business logic (one backend, one source of truth).
 - Next.js **16.5** with React 19.3 and `cacheComponents` + `partialPrefetching` on (the `create-next-app` defaults). Every route is prerendered as a static shell, and data is fetched in the browser after hydration. Two rules follow from prerendering:
   - Browser-only state (`sessionStorage`) is read **only in effects**, never during render.
-  - `useSearchParams()` / `usePathname()` would need a `<Suspense>` boundary, so the login page and the shell read `window.location` in handlers and effects instead.
+  - `useSearchParams()` / `usePathname()` would need a `<Suspense>` boundary, so the login page and the shell's redirect read `window.location` in handlers and effects instead. The one exception is the sidebar's active-link highlight (`features/auth/Sidebar.tsx`): it calls `usePathname()` inside a `<Suspense>` whose fallback renders the same links without a highlight, which keeps `/admin/employees/[id]` buildable.
 - The access token is held in memory and mirrored to `sessionStorage`, so it survives a reload but not closing the tab. It's sent as `Authorization: Bearer` (ADR-004).
 - **The session is an external store**, not React state. `AuthStore` (`features/auth/auth-store.ts`) holds the token, `status` (`loading | authenticated | anonymous | unreachable`) and the user, and owns the API client. React reads it with `useSyncExternalStore`, whose server snapshot is always `loading`, so prerendered HTML and the first client render agree. `AuthProvider` creates one store per app and calls `restore()` after mount, which confirms a saved token with `/auth/me`. `useAuth()` exposes `status`, `user`, `api`, `login`, `logout` and `retry`. The store takes injected storage and `fetch`, so its logic is unit-tested without React.
 - Any 401 on a request that carried a token ends the session, whether the token expired, was revoked or the user was deactivated. A failed login does not.
@@ -233,7 +233,9 @@ A small in-house middleware writes one JSON line per request (`requestId`, metho
 - `/admin/employees/[id]` reads its `params` inside `<Suspense>`, because without `generateStaticParams` params are request-time data under Cache Components. The route builds as Partial Prerender: a static shell with the employee streamed in.
 - Security headers (CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, no `X-Powered-By`) come from `next.config.ts` via `lib/security-headers.ts` (security design T13/T19).
 - Admin filters use an employee dropdown loaded with the API's largest page (100 employees, sorted by name). A searchable picker would replace it at larger sizes.
-- Styling: Tailwind CSS (ships with `create-next-app`, no component library).
+- Styling: Tailwind CSS v4 with design tokens as CSS variables in `app/globals.css`, and shadcn/ui components (on Radix primitives) copied into `components/ui/`. App-level building blocks (PageHeader, StatCard, DataTable, FilterBar, EmptyState, LoadingState, StatusBadge, ConfirmationDialog) are in `components/app/`. Motion is CSS only and respects `prefers-reduced-motion` (ADR-009).
+- Shell: a sticky sidebar on `lg` screens and a top bar with a navigation sheet below that. The links come from one list, `features/auth/nav-items.ts`, filtered by role (UX only, as above).
+- Overlays load on demand so they are not in every page's JavaScript: the mobile navigation sheet (`React.lazy`, preloaded when the pointer or focus reaches the menu button), the confirmation dialog (`useConfirmDialog()`, an awaitable replacement for `window.confirm`), and the admin part of the dashboard, which employees never download.
 - Data fetching: a typed `apiClient` (`fetch` wrapper that adds the token, parses the envelope, throws a typed `ApiError`, and calls `logout()` on 401, except `401 INVALID_CURRENT_PASSWORD`, which rejects the input rather than the session). `download()` fetches files such as the CSV export with the same token and error handling. There's no React Query or SWR, because the screens are few and simple. Screens use one small hook, `useApiResource(key, load)` (`lib/use-api-resource.ts`):
   - it fetches when `key` changes, and `null` means wait;
   - `loading` is derived from whether the latest finished request matches the current key, so no state is set synchronously in effects;
@@ -269,12 +271,14 @@ frontend/src/
 │   ├── (app)/attendance/page.tsx
 │   ├── (app)/account/password/page.tsx
 │   └── (app)/admin/…                 RequireRole("ADMIN")
-├── components/                       Button, Table, Pagination, DateRangePicker, StatusBadge…
+├── components/                       Field, Alert, Pagination, FullPageMessage
+│   ├── ui/                           shadcn/ui components (ADR-009): button, card, input, label, native-select, badge, table, skeleton, alert-dialog, sheet, sonner
+│   └── app/                          PageHeader, StatCard, DataTable, FilterBar, EmptyState, LoadingState, StatusBadge, ConfirmationDialog, InitialsAvatar
 ├── features/
-│   ├── auth/                         AuthStore, AuthProvider/useAuth, AppShell, LoginForm, RequireRole, ChangePasswordForm
-│   ├── attendance/                   attendance-api, today-summary, CheckInOutCard, SessionsTable, SessionStatusBadge
+│   ├── auth/                         AuthStore, AuthProvider/useAuth, AppShell, Sidebar, MobileNav/NavSheet, nav-items, LoginForm, RequireRole, ChangePasswordForm
+│   ├── attendance/                   attendance-api, today-summary, CheckInOutCard, AttendanceStatus, SessionsTable, SessionStatusBadge
 │   ├── employees/                    employees-api, employee-form, EmployeeFields, EmployeeDetail, ResetPasswordSection
-│   └── admin/                        admin-api (sessions, summary, CSV, today, force-close), EmployeeSelect, TodayOverview, AdminPanel
+│   └── admin/                        admin-api (sessions, summary, CSV, today, force-close), EmployeeSelect, TodayOverview, AdminPanel, DaySessions
 └── lib/
     ├── api-client.ts                 typed fetch wrapper → ApiError (incl. NETWORK_ERROR / BAD_RESPONSE)
     ├── types.ts                      DTO types mirroring 04-api-specification.md
@@ -340,7 +344,9 @@ Module system: the backend is an ES module package (`"type": "module"`, `module`
 
 ### Frontend
 
-`next`, `react`, `react-dom`, `tailwindcss` + `@tailwindcss/turbopack` (scaffolded defaults, Tailwind v4). Dev: `vitest` (two projects: `unit` in Node, `components` in jsdom), `@testing-library/react` with its required peer `@testing-library/dom`, and `jsdom`, added for the component tests (T25). `@testing-library/user-event` was deliberately not added: `fireEvent` covers the cases tested. `@playwright/test` (dev) runs the browser smoke test (T28). It is the only tool that drives a real browser against the real API, and its `webServer` option starts both apps for the test. No other runtime dependencies are planned.
+`next`, `react`, `react-dom`, `tailwindcss` + `@tailwindcss/turbopack` (scaffolded defaults, Tailwind v4). Dev: `vitest` (two projects: `unit` in Node, `components` in jsdom), `@testing-library/react` with its required peer `@testing-library/dom`, and `jsdom`, added for the component tests (T25). `@testing-library/user-event` was deliberately not added: `fireEvent` covers the cases tested. `@playwright/test` (dev) runs the browser smoke test (T28). It is the only tool that drives a real browser against the real API, and its `webServer` option starts both apps for the test.
+
+UI redesign (T30, ADR-009): `radix-ui` (accessible dialog, menu, sheet and tooltip primitives behind the shadcn/ui components), `class-variance-authority` + `clsx` + `tailwind-merge` (component variants, `cn()`), `lucide-react` (icons, imported per icon) and `sonner` (success toasts). Dev: `tw-animate-css` (CSS-only enter/exit animations). Framer Motion, react-hook-form, react-day-picker and TanStack Table were considered and deliberately not added. No other runtime dependencies are planned.
 
 The repo-root `package.json` sets `"overrides": { "eslint": "^10.17.0" }`. Several plugins in `eslint-config-next` declare peer ranges that stop at ESLint 9, which made npm hoist ESLint 9 next to the workspaces' ESLint 10. The override keeps one ESLint 10 for both apps.
 

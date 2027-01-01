@@ -99,7 +99,7 @@ If the deploy fails, the log says why. *Invalid environment configuration* lists
 ## 5. First sign-in and clean-up
 
 1. Open the Vercel URL and sign in with `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`.
-2. Change the password right away under **Password** in the top navigation.
+2. Change the password right away with **Change password** at the bottom of the sidebar (on phones, in the ☰ menu).
 3. In Render → your service:
    - **Settings → Start Command** → change it to `npm run start -w backend` → **Save Changes**;
    - **Environment** → delete `SEED_ADMIN_PASSWORD` (and the other `SEED_ADMIN_*` keys) → **Save Changes**.

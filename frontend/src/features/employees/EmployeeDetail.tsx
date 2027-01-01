@@ -1,9 +1,16 @@
 'use client';
 
-import Link from 'next/link';
+import { UserCheck, UserX } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
+import { toast } from 'sonner';
+import { useConfirmDialog } from '@/components/app/ConfirmationDialog';
+import { InitialsAvatar } from '@/components/app/InitialsAvatar';
+import { LoadingState } from '@/components/app/LoadingState';
+import { PageHeader } from '@/components/app/PageHeader';
 import { Alert } from '@/components/Alert';
-import { Button } from '@/components/Button';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/features/auth/auth-context';
 import { APP_TIMEZONE } from '@/lib/config';
 import { errorMessage } from '@/lib/error-message';
@@ -40,8 +47,8 @@ export function EmployeeDetail({ id }: { id: string }) {
 
   if (employee.error !== undefined && !employee.data) {
     return (
-      <div className="space-y-4">
-        <BackLink />
+      <div className="space-y-6">
+        <PageHeader back={BACK} title="Employee" />
         <Alert tone="error">
           {errorMessage(employee.error, {
             NOT_FOUND: 'This employee does not exist.',
@@ -51,7 +58,7 @@ export function EmployeeDetail({ id }: { id: string }) {
       </div>
     );
   }
-  if (!employee.data) return <p className="py-6 text-sm text-slate-400">Loading…</p>;
+  if (!employee.data) return <EmployeeDetailSkeleton />;
 
   // Re-mount the editor when the stored record changes, so the form always starts from saved values.
   return (
@@ -67,11 +74,25 @@ export function EmployeeDetail({ id }: { id: string }) {
   );
 }
 
-function BackLink() {
+const BACK = { href: '/admin/employees', label: 'Employees' };
+
+/** Also the Suspense fallback of the route while its params resolve. */
+export function EmployeeDetailSkeleton() {
   return (
-    <Link href="/admin/employees" className="text-sm text-slate-500 hover:text-slate-700">
-      ← Employees
-    </Link>
+    <LoadingState className="space-y-6">
+      <Skeleton className="h-4 w-24" />
+      <div className="flex items-center gap-4">
+        <Skeleton className="size-12 rounded-full" />
+        <div className="space-y-2">
+          <Skeleton className="h-6 w-48" />
+          <Skeleton className="h-4 w-32" />
+        </div>
+      </div>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Skeleton className="h-96 rounded-xl lg:col-span-2" />
+        <Skeleton className="h-64 rounded-xl" />
+      </div>
+    </LoadingState>
   );
 }
 
@@ -96,6 +117,7 @@ function EmployeeEditor({
   const [values, setValues] = useState<EmployeeFormValues>(() => formFromEmployee(employee));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [confirm, confirmDialog] = useConfirmDialog();
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -115,6 +137,7 @@ function EmployeeEditor({
     try {
       await updateEmployee(api, employee.id, changes);
       setNotice({ tone: 'success', text: 'Changes saved.' });
+      toast.success('Changes saved');
       onSaved();
     } catch (err) {
       const byField = fieldErrors(err);
@@ -135,10 +158,13 @@ function EmployeeEditor({
 
   async function deactivate() {
     if (saving || isSelf) return;
-    const ok = window.confirm(
-      `Deactivate ${employee.fullName}? They will be signed out immediately and cannot sign in again. ` +
-        'Their attendance history is kept. An open session will be closed now.',
-    );
+    const ok = await confirm({
+      title: `Deactivate ${employee.fullName}?`,
+      description:
+        'They will be signed out immediately and cannot sign in again. Their attendance history is kept. An open session will be closed now.',
+      confirmLabel: 'Deactivate',
+      destructive: true,
+    });
     if (!ok) return;
 
     setSaving(true);
@@ -163,9 +189,11 @@ function EmployeeEditor({
 
   async function reactivate() {
     if (saving) return;
-    const ok = window.confirm(
-      `Reactivate ${employee.fullName}? They will be able to sign in again with their password.`,
-    );
+    const ok = await confirm({
+      title: `Reactivate ${employee.fullName}?`,
+      description: 'They will be able to sign in again with their current password.',
+      confirmLabel: 'Reactivate',
+    });
     if (!ok) return;
 
     setSaving(true);
@@ -188,21 +216,29 @@ function EmployeeEditor({
 
   return (
     <div className="space-y-6">
-      <header className="space-y-1">
-        <BackLink />
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold text-slate-900">{employee.fullName}</h1>
-          <UserStatusBadge status={employee.status} />
-          <RoleBadge role={employee.role} />
-        </div>
-        <p className="text-sm text-slate-500">
-          <span className="font-mono">{employee.employeeCode}</span>
-          {employee.lastLoginAt &&
-            ` · last signed in ${formatWorkDate(employee.lastLoginAt.slice(0, 10))}`}
-          {employee.deactivatedAt &&
-            ` · deactivated ${formatWorkDate(employee.deactivatedAt.slice(0, 10))}`}
-        </p>
-      </header>
+      <PageHeader
+        back={BACK}
+        title={
+          <span className="flex flex-wrap items-center gap-3">
+            <InitialsAvatar name={employee.fullName} size="lg" />
+            <span>{employee.fullName}</span>
+            <span className="flex items-center gap-2">
+              <UserStatusBadge status={employee.status} />
+              <RoleBadge role={employee.role} />
+            </span>
+          </span>
+        }
+        description={
+          <>
+            <span className="font-mono">{employee.employeeCode}</span>
+            {employee.designation && ` · ${employee.designation}`}
+            {employee.lastLoginAt &&
+              ` · last signed in ${formatWorkDate(employee.lastLoginAt.slice(0, 10))}`}
+            {employee.deactivatedAt &&
+              ` · deactivated ${formatWorkDate(employee.deactivatedAt.slice(0, 10))}`}
+          </>
+        }
+      />
 
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       {deactivation && inactive && (
@@ -214,57 +250,80 @@ function EmployeeEditor({
         </Alert>
       )}
 
-      <form
-        onSubmit={save}
-        noValidate
-        className="space-y-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
-      >
-        <h2 className="text-base font-semibold text-slate-900">Details</h2>
-        <EmployeeFields
-          values={values}
-          errors={errors}
-          onChange={(patch) => setValues((v) => ({ ...v, ...patch }))}
-          mode="edit"
-          disabled={saving}
-          roleLocked={isSelf ? 'You cannot change your own role.' : undefined}
-        />
-        <Button type="submit" disabled={saving}>
-          {saving ? 'Saving…' : 'Save changes'}
-        </Button>
-      </form>
-
-      {!isSelf && <ResetPasswordSection employee={employee} disabled={saving} />}
-
-      {inactive ? (
-        <section className="space-y-3 rounded-xl border border-emerald-200 bg-white p-6 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-900">Reactivate</h2>
-          <p className="text-sm text-slate-600">
-            This employee is inactive: they cannot sign in, and their history is kept. Reactivating
-            lets them sign in again with their current password. Reset it first if they have
-            forgotten it.
-          </p>
-          <Button variant="success" onClick={reactivate} disabled={saving}>
-            Reactivate employee
-          </Button>
-        </section>
-      ) : (
-        <section className="space-y-3 rounded-xl border border-red-200 bg-white p-6 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-900">Deactivate</h2>
-          {isSelf ? (
-            <p className="text-sm text-slate-600">You cannot deactivate your own account.</p>
-          ) : (
-            <>
-              <p className="text-sm text-slate-600">
-                Signs them out immediately and blocks sign-in. Their attendance history is kept, and
-                any open session is closed now.
-              </p>
-              <Button variant="danger" onClick={deactivate} disabled={saving}>
-                Deactivate employee
+      <div className="grid items-start gap-6 lg:grid-cols-3">
+        <form onSubmit={save} noValidate className="min-w-0 lg:col-span-2">
+          <Card className="gap-0 py-0">
+            <div className="border-b px-5 py-4 sm:px-6">
+              <h2 className="text-base font-semibold text-foreground">Details</h2>
+              <p className="text-sm text-muted-foreground">Only changed fields are saved.</p>
+            </div>
+            <div className="p-5 sm:p-6">
+              <EmployeeFields
+                values={values}
+                errors={errors}
+                onChange={(patch) => setValues((v) => ({ ...v, ...patch }))}
+                mode="edit"
+                disabled={saving}
+                roleLocked={isSelf ? 'You cannot change your own role.' : undefined}
+              />
+            </div>
+            <div className="flex justify-end border-t bg-muted/30 px-5 py-4 sm:px-6">
+              <Button type="submit" disabled={saving}>
+                {saving ? 'Saving…' : 'Save changes'}
               </Button>
-            </>
+            </div>
+          </Card>
+        </form>
+
+        <div className="min-w-0 space-y-6">
+          {!isSelf && <ResetPasswordSection employee={employee} disabled={saving} />}
+
+          {inactive ? (
+            <Card className="gap-3 p-5">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
+                <UserCheck aria-hidden="true" className="size-4 text-success-text" />
+                Reactivate
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                This employee is inactive: they cannot sign in, and their history is kept.
+                Reactivating lets them sign in again with their current password. Reset it first if
+                they have forgotten it.
+              </p>
+              <Button variant="success" onClick={reactivate} disabled={saving} className="w-fit">
+                Reactivate employee
+              </Button>
+            </Card>
+          ) : (
+            <Card className="gap-3 border-destructive/25 p-5">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
+                <UserX aria-hidden="true" className="size-4 text-destructive-text" />
+                Deactivate
+              </h2>
+              {isSelf ? (
+                <p className="text-sm text-muted-foreground">
+                  You cannot deactivate your own account.
+                </p>
+              ) : (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Signs them out immediately and blocks sign-in. Their attendance history is kept,
+                    and any open session is closed now.
+                  </p>
+                  <Button
+                    variant="destructive"
+                    onClick={deactivate}
+                    disabled={saving}
+                    className="w-fit"
+                  >
+                    Deactivate employee
+                  </Button>
+                </>
+              )}
+            </Card>
           )}
-        </section>
-      )}
+        </div>
+      </div>
+      {confirmDialog}
     </div>
   );
 }

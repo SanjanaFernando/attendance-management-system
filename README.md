@@ -4,7 +4,7 @@ An internal tool for LessTaxi:
 - **Employees** check in and out of work, as often as they need each day, and see their own attendance history.
 - **Administrators** manage employee records, see everyone's attendance and run worked-time reports.
 
-**Stack:** Next.js 16 (App Router, TypeScript, Tailwind) · Express 5 + TypeScript · MongoDB Atlas (Mongoose) · JWT + bcrypt · Zod · REST under `/api/v1`
+**Stack:** Next.js 16 (App Router, TypeScript, Tailwind, shadcn/ui) · Express 5 + TypeScript · MongoDB Atlas (Mongoose) · JWT + bcrypt · Zod · REST under `/api/v1`
 
 ## Contents
 
@@ -97,7 +97,7 @@ The server checks every variable at startup and stops with a list of what's wron
 npm run seed:admin -w backend
 ```
 
-It prints `Admin created: …`. Run it again and it does nothing, because an active admin already exists. After this, **remove `SEED_ADMIN_PASSWORD` from `backend/.env`**. It is only read by this script. Once signed in, change the seeded password under **Password** in the top navigation.
+It prints `Admin created: …`. Run it again and it does nothing, because an active admin already exists. After this, **remove `SEED_ADMIN_PASSWORD` from `backend/.env`**. It is only read by this script. Once signed in, change the seeded password with **Change password** at the bottom of the sidebar (on phones, in the ☰ menu).
 
 **Optional: sample data.** To try the app with realistic data, set `SEED_DEMO_PASSWORD` in `backend/.env` and run `npm run seed:demo -w backend`. It adds 8 sample employees (`*@demo.lesstaxi.example`, one of them deactivated) with two weeks of weekday sessions, some people checked in now, and one forgotten check-out that is flagged *Open too long*. Running it again changes nothing. It refuses to run with `NODE_ENV=production`.
 
@@ -221,7 +221,7 @@ What the tests cover is described in [docs/06-testing-strategy.md](docs/06-testi
 │   ├── src/
 │   │   ├── app/             routes: /login, (app)/dashboard, (app)/attendance, (app)/admin/…
 │   │   ├── features/        auth, attendance, employees, admin (components and API calls)
-│   │   ├── components/      shared UI (Button, Alert, Field, Pagination…)
+│   │   ├── components/      shared UI: ui/ (shadcn/ui), app/ (PageHeader, DataTable…), Alert, Field, Pagination
 │   │   └── lib/             api-client, types, formatting, dates, security headers
 │   ├── tests/               unit/ and components/ (Vitest)
 │   └── e2e/                 Playwright smoke test

@@ -1,5 +1,7 @@
 'use client';
 
+import { FilterField } from '@/components/app/FilterBar';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { useAuth } from '@/features/auth/auth-context';
 import { listEmployees } from '@/features/employees/employees-api';
 import { useApiResource } from '@/lib/use-api-resource';
@@ -25,25 +27,27 @@ export function EmployeeSelect({
   const truncated = (employees.data?.meta.total ?? 0) > MAX;
 
   return (
-    <label className="text-sm" htmlFor={id}>
-      <span className="mb-1 block font-medium text-slate-700">Employee</span>
-      <select
+    <FilterField label="Employee" htmlFor={id}>
+      <NativeSelect
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={!employees.data}
-        className="max-w-64 rounded-md border border-slate-300 px-3 py-1.5"
+        className="max-w-64"
+        aria-describedby={truncated ? `${id}-truncated` : undefined}
       >
-        <option value="">All employees</option>
+        <NativeSelectOption value="">All employees</NativeSelectOption>
         {options.map((e) => (
-          <option key={e.id} value={e.id}>
+          <NativeSelectOption key={e.id} value={e.id}>
             {e.fullName} ({e.employeeCode}){e.status === 'INACTIVE' ? ' · inactive' : ''}
-          </option>
+          </NativeSelectOption>
         ))}
-      </select>
+      </NativeSelect>
       {truncated && (
-        <span className="mt-1 block text-xs text-slate-500">Showing the first {MAX} by name.</span>
+        <span id={`${id}-truncated`} className="text-xs text-muted-foreground">
+          Showing the first {MAX} by name.
+        </span>
       )}
-    </label>
+    </FilterField>
   );
 }

@@ -1,9 +1,13 @@
 'use client';
 
 import { type FormEvent, useState } from 'react';
+import { DataTable } from '@/components/app/DataTable';
+import { DateRangeFilter, FilterBar, FilterField } from '@/components/app/FilterBar';
+import { PageHeader } from '@/components/app/PageHeader';
 import { Alert } from '@/components/Alert';
-import { Button } from '@/components/Button';
 import { Pagination } from '@/components/Pagination';
+import { Button } from '@/components/ui/button';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { type AdminSessionsQuery, listAllSessions } from '@/features/admin/admin-api';
 import { EmployeeSelect } from '@/features/admin/EmployeeSelect';
 import { SessionsTable } from '@/features/attendance/SessionsTable';
@@ -54,62 +58,41 @@ export default function AdminAttendancePage() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-slate-900">Attendance</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          {meta
-            ? `${formatWorkDate(meta.from)} – ${formatWorkDate(meta.to)} · ${meta.total} sessions`
-            : 'Check-ins and check-outs of all employees'}
-        </p>
-      </header>
+      <PageHeader
+        title="Team attendance"
+        description={
+          meta
+            ? `${formatWorkDate(meta.from)} – ${formatWorkDate(meta.to)} · ${meta.total} ${meta.total === 1 ? 'session' : 'sessions'}`
+            : 'Check-ins and check-outs of all employees'
+        }
+      />
 
-      <form
+      <FilterBar
         onSubmit={apply}
-        className="flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+        hint="Leave the dates empty for the last 30 days. Ranges can span up to 366 days."
       >
         <EmployeeSelect value={employeeId} onChange={setEmployeeId} />
-        <label className="text-sm">
-          <span className="mb-1 block font-medium text-slate-700">From</span>
-          <input
-            type="date"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-1.5"
-          />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block font-medium text-slate-700">To</span>
-          <input
-            type="date"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-            className="rounded-md border border-slate-300 px-3 py-1.5"
-          />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block font-medium text-slate-700">Status</span>
-          <select
+        <DateRangeFilter from={from} to={to} onFromChange={setFrom} onToChange={setTo} />
+        <FilterField label="Status" htmlFor="team-status">
+          <NativeSelect
+            id="team-status"
             value={status}
             onChange={(e) => setStatus(e.target.value as '' | SessionStatus)}
-            className="rounded-md border border-slate-300 px-3 py-1.5"
           >
-            <option value="">All</option>
-            <option value="OPEN">In progress</option>
-            <option value="CLOSED">Closed</option>
-          </select>
-        </label>
+            <NativeSelectOption value="">All</NativeSelectOption>
+            <NativeSelectOption value="OPEN">In progress</NativeSelectOption>
+            <NativeSelectOption value="CLOSED">Closed</NativeSelectOption>
+          </NativeSelect>
+        </FilterField>
         <Button type="submit">Apply</Button>
-        <p className="w-full text-xs text-slate-500">
-          Leave the dates empty for the last 30 days. Ranges can span up to 366 days.
-        </p>
-      </form>
+      </FilterBar>
 
       {formError && <Alert tone="error">{formError}</Alert>}
       {sessions.error !== undefined && (
         <Alert
           tone="error"
           action={
-            <Button variant="secondary" size="sm" onClick={sessions.reload}>
+            <Button variant="outline" size="sm" onClick={sessions.reload}>
               Retry
             </Button>
           }
@@ -120,25 +103,25 @@ export default function AdminAttendancePage() {
         </Alert>
       )}
 
-      <section
-        className={`space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm ${sessions.loading ? 'opacity-60' : ''}`}
-        aria-busy={sessions.loading}
+      <DataTable
+        ready={sessions.data !== undefined}
+        loading={sessions.loading}
+        skeletonColumns={5}
+        footer={
+          meta &&
+          meta.total > 0 && (
+            <Pagination
+              meta={meta}
+              disabled={sessions.loading}
+              onPage={(page) => setQuery((q) => ({ ...q, page }))}
+            />
+          )
+        }
       >
-        {sessions.data ? (
-          <>
-            <SessionsTable sessions={sessions.data.data} emptyText="No sessions match." />
-            {meta && (
-              <Pagination
-                meta={meta}
-                disabled={sessions.loading}
-                onPage={(page) => setQuery((q) => ({ ...q, page }))}
-              />
-            )}
-          </>
-        ) : (
-          <p className="py-6 text-center text-sm text-slate-400">Loading…</p>
+        {sessions.data && (
+          <SessionsTable sessions={sessions.data.data} emptyText="No sessions match." />
         )}
-      </section>
+      </DataTable>
     </div>
   );
 }

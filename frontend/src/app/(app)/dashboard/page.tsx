@@ -1,9 +1,14 @@
 'use client';
 
+import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
+import { lazy, Suspense } from 'react';
+import { LoadingState, TableSkeleton } from '@/components/app/LoadingState';
+import { PageHeader } from '@/components/app/PageHeader';
 import { Alert } from '@/components/Alert';
-import { Button } from '@/components/Button';
-import { AdminPanel } from '@/features/admin/AdminPanel';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/features/auth/auth-context';
 import { getCurrentAttendance, getMySessions } from '@/features/attendance/attendance-api';
 import { CheckInOutCard } from '@/features/attendance/CheckInOutCard';
@@ -12,9 +17,14 @@ import { errorMessage } from '@/lib/error-message';
 import { useApiResource } from '@/lib/use-api-resource';
 import { useAutoRefresh } from '@/lib/use-auto-refresh';
 
+// Admin-only code and its requests; employees never download it.
+const AdminPanel = lazy(() =>
+  import('@/features/admin/AdminPanel').then((m) => ({ default: m.AdminPanel })),
+);
+
 /**
  * Home page for every role (FR-UI-02): check in/out, today's totals and today's sessions. Admins
- * also get the team's Today overview and links to the admin pages.
+ * also get the team's Today overview, recent activity and shortcuts to the admin pages.
  */
 export default function DashboardPage() {
   const { api, user } = useAuth();
@@ -35,57 +45,84 @@ export default function DashboardPage() {
   useAutoRefresh(refresh);
 
   return (
-    <div className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-slate-900">Hello, {user?.fullName}</h1>
-        <p className="mt-1 text-sm text-slate-500">Employee code {user?.employeeCode}</p>
-      </header>
+    <div className="space-y-8">
+      <PageHeader
+        title={`Hello, ${user?.fullName ?? ''}`}
+        description={
+          <>
+            Employee code <span className="font-mono">{user?.employeeCode}</span>
+          </>
+        }
+      />
 
-      {current.error !== undefined && (
-        <Alert
-          tone="error"
-          action={
-            <Button variant="secondary" size="sm" onClick={current.reload}>
-              Retry
-            </Button>
-          }
-        >
-          {errorMessage(current.error)}
-        </Alert>
-      )}
+      <section aria-labelledby="my-day-heading" className="space-y-4">
+        <h2 id="my-day-heading" className="sr-only">
+          My attendance today
+        </h2>
 
-      {current.data ? (
-        <CheckInOutCard current={current.data} onChanged={refresh} />
-      ) : (
-        current.loading && (
-          <div className="h-48 animate-pulse rounded-xl bg-slate-200/60" aria-label="Loading" />
-        )
-      )}
-
-      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-slate-900">Today&apos;s sessions</h2>
-          <Link
-            href="/attendance"
-            className="text-sm font-medium text-amber-700 hover:text-amber-800"
+        {current.error !== undefined && (
+          <Alert
+            tone="error"
+            action={
+              <Button variant="outline" size="sm" onClick={current.reload}>
+                Retry
+              </Button>
+            }
           >
-            View history →
-          </Link>
-        </div>
-        {sessions.error !== undefined ? (
-          <Alert tone="error">{errorMessage(sessions.error)}</Alert>
-        ) : sessions.data ? (
-          <SessionsTable
-            sessions={sessions.data.data}
-            showDate={false}
-            emptyText="No sessions yet today."
-          />
-        ) : (
-          <p className="py-6 text-center text-sm text-slate-400">Loading…</p>
+            {errorMessage(current.error)}
+          </Alert>
         )}
+
+        {current.data ? (
+          <CheckInOutCard current={current.data} onChanged={refresh} />
+        ) : (
+          current.loading && (
+            <LoadingState>
+              <Skeleton className="h-[188px] rounded-xl" />
+            </LoadingState>
+          )
+        )}
+
+        <Card className="gap-0 overflow-hidden py-0">
+          <div className="flex items-center justify-between gap-3 border-b px-5 py-3.5">
+            <h3 className="text-sm font-semibold text-foreground">Today&apos;s sessions</h3>
+            <Link
+              href="/attendance"
+              className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+            >
+              View history
+              <ArrowRight aria-hidden="true" className="size-3.5" />
+            </Link>
+          </div>
+          {sessions.error !== undefined ? (
+            <div className="p-5">
+              <Alert tone="error">{errorMessage(sessions.error)}</Alert>
+            </div>
+          ) : sessions.data ? (
+            <SessionsTable
+              sessions={sessions.data.data}
+              showDate={false}
+              emptyText="No sessions yet today."
+            />
+          ) : (
+            <LoadingState>
+              <TableSkeleton rows={2} columns={4} />
+            </LoadingState>
+          )}
+        </Card>
       </section>
 
-      {user?.role === 'ADMIN' && <AdminPanel />}
+      {user?.role === 'ADMIN' && (
+        <Suspense
+          fallback={
+            <LoadingState>
+              <Skeleton className="h-72 rounded-xl" />
+            </LoadingState>
+          }
+        >
+          <AdminPanel />
+        </Suspense>
+      )}
     </div>
   );
 }

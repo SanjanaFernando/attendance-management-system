@@ -1,13 +1,9 @@
-import { fireEvent, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 import { ResetPasswordSection } from '@/features/employees/ResetPasswordSection';
 import { apiError, json, makeUser, renderWithApi, type Responder, signedIn } from './render';
 
 const employee = makeUser({ id: 'e1', fullName: 'Ravi Kumar' });
-
-beforeEach(() => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
-});
 
 async function setup(respond?: Responder) {
   const r = renderWithApi(<ResetPasswordSection employee={employee} />, {
@@ -21,7 +17,12 @@ async function setup(respond?: Responder) {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Set password' }));
   };
-  return { ...r, submit };
+  /** Answers the confirmation dialog that replaced window.confirm (ADR-009). */
+  const confirm = async (button: 'Set password' | 'Cancel' = 'Set password') => {
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: button }));
+  };
+  return { ...r, submit, confirm };
 }
 
 describe('<ResetPasswordSection>', () => {
@@ -33,9 +34,10 @@ describe('<ResetPasswordSection>', () => {
   });
 
   it('sets the password (204) and clears the field', async () => {
-    const { submit, requests } = await setup(() => json(204));
+    const { submit, confirm, requests } = await setup(() => json(204));
 
     submit('Temp-pass-456');
+    await confirm();
 
     expect(await screen.findByText(/Password set\. Give it to Ravi Kumar/)).toBeTruthy();
     expect(requests).toEqual([
@@ -48,9 +50,20 @@ describe('<ResetPasswordSection>', () => {
     expect((screen.getByLabelText(/^New temporary password/) as HTMLInputElement).value).toBe('');
   });
 
-  it('shows API errors', async () => {
-    const { submit } = await setup(() => apiError(404, 'NOT_FOUND'));
+  it('sends nothing when the confirmation is cancelled, and keeps the typed password', async () => {
+    const { submit, confirm, requests } = await setup(() => json(204));
     submit('Temp-pass-456');
+    await confirm('Cancel');
+    expect(requests).toHaveLength(0);
+    expect((screen.getByLabelText(/^New temporary password/) as HTMLInputElement).value).toBe(
+      'Temp-pass-456',
+    );
+  });
+
+  it('shows API errors', async () => {
+    const { submit, confirm } = await setup(() => apiError(404, 'NOT_FOUND'));
+    submit('Temp-pass-456');
+    await confirm();
     expect((await screen.findByRole('alert')).textContent).toBe('That item no longer exists.');
   });
 });

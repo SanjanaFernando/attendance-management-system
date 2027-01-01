@@ -1,5 +1,6 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import type { PaginationMeta } from '@/lib/types';
-import { Button } from './Button';
 
 export function Pagination({
   meta,
@@ -15,26 +16,39 @@ export function Pagination({
   const last = Math.min(meta.page * meta.limit, meta.total);
 
   return (
-    <nav aria-label="Pagination" className="flex items-center justify-between gap-3 text-sm">
-      <p className="text-slate-600">
-        {first}–{last} of {meta.total}
+    <nav
+      aria-label="Pagination"
+      className="flex flex-wrap items-center justify-between gap-3 text-sm"
+    >
+      <p className="text-muted-foreground">
+        <span className="font-medium text-foreground tabular-nums">
+          {first}–{last}
+        </span>{' '}
+        of <span className="font-medium text-foreground tabular-nums">{meta.total}</span>
       </p>
-      <div className="flex gap-2">
+      <div className="flex items-center gap-2">
+        {meta.totalPages > 1 && (
+          <span className="hidden text-muted-foreground tabular-nums sm:inline">
+            Page {meta.page} of {meta.totalPages}
+          </span>
+        )}
         <Button
-          variant="secondary"
+          variant="outline"
           size="sm"
           disabled={disabled || meta.page <= 1}
           onClick={() => onPage(meta.page - 1)}
         >
+          <ChevronLeft aria-hidden="true" />
           Previous
         </Button>
         <Button
-          variant="secondary"
+          variant="outline"
           size="sm"
           disabled={disabled || meta.page >= meta.totalPages}
           onClick={() => onPage(meta.page + 1)}
         >
           Next
+          <ChevronRight aria-hidden="true" />
         </Button>
       </div>
     </nav>

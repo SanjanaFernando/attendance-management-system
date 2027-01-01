@@ -1,9 +1,18 @@
 'use client';
 
+import { Coffee, RefreshCw, UserCheck, UserRound, Users } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
+import { useConfirmDialog } from '@/components/app/ConfirmationDialog';
+import { EmptyState } from '@/components/app/EmptyState';
+import { InitialsAvatar } from '@/components/app/InitialsAvatar';
+import { LoadingState } from '@/components/app/LoadingState';
+import { StatCard, StatGrid } from '@/components/app/StatCard';
+import { StatusBadge } from '@/components/app/StatusBadge';
 import { Alert } from '@/components/Alert';
-import { Button } from '@/components/Button';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/features/auth/auth-context';
 import { isApiError } from '@/lib/api-client';
 import { useNow } from '@/lib/clock';
@@ -11,6 +20,7 @@ import { APP_TIMEZONE } from '@/lib/config';
 import { todayIn } from '@/lib/dates';
 import { errorMessage } from '@/lib/error-message';
 import { elapsedSeconds, formatDuration, formatTime, formatWorkDate } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { useApiResource } from '@/lib/use-api-resource';
 import { useAutoRefresh } from '@/lib/use-auto-refresh';
 import { forceCloseSession, getTodayOverview, type TodayOverview as Overview } from './admin-api';
@@ -20,12 +30,14 @@ type Row = Overview['currentlyCheckedIn'][number];
 /**
  * Live overview for admins (FR-REP-02): who is checked in right now, how many attended today, and a
  * force-close action for forgotten check-outs (FR-ATT-07). The close time is always the server's.
+ * `extraStat` adds a StatCard from another request (e.g. the employee total) to the same row.
  */
-export function TodayOverview() {
+export function TodayOverview({ extraStat }: { extraStat?: React.ReactNode }) {
   const { api } = useAuth();
   const overview = useApiResource('reports:today', (signal) => getTodayOverview(api, signal));
   // Employees check in and out from their own devices; keep the list current.
   useAutoRefresh(overview.reload);
+  const [confirm, confirmDialog] = useConfirmDialog();
   const [closing, setClosing] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'success' | 'error' | 'info'; text: string } | null>(
     null,
@@ -33,10 +45,13 @@ export function TodayOverview() {
 
   async function forceClose(row: Row) {
     if (closing) return;
-    const ok = window.confirm(
-      `Close ${row.employee.fullName}'s session now? It will end at the current time and be marked ` +
-        'as closed by an admin.',
-    );
+    const ok = await confirm({
+      title: `Close ${row.employee.fullName}'s session?`,
+      description:
+        'It will end at the current time and be marked as closed by an admin. The employee can check in again afterwards.',
+      confirmLabel: 'Force close',
+      destructive: true,
+    });
     if (!ok) return;
 
     setClosing(row.sessionId);
@@ -64,18 +79,18 @@ export function TodayOverview() {
   const data = overview.data;
 
   return (
-    <section
-      aria-labelledby="today-heading"
-      className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section aria-labelledby="today-heading" className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 id="today-heading" className="text-base font-semibold text-slate-900">
-            Today
+          <h2 id="today-heading" className="text-base font-semibold text-foreground">
+            Team today
           </h2>
-          {data && <p className="text-sm text-slate-500">{formatWorkDate(data.workDate)}</p>}
+          <p className="text-sm text-muted-foreground">
+            {data ? formatWorkDate(data.workDate) : 'Live attendance across the company'}
+          </p>
         </div>
-        <Button variant="secondary" size="sm" onClick={overview.reload} disabled={overview.loading}>
+        <Button variant="outline" size="sm" onClick={overview.reload} disabled={overview.loading}>
+          <RefreshCw aria-hidden="true" className={cn(overview.loading && 'animate-spin')} />
           {overview.loading ? 'Refreshing…' : 'Refresh'}
         </Button>
       </div>
@@ -84,43 +99,67 @@ export function TodayOverview() {
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
 
       {!data ? (
-        overview.loading && <p className="py-4 text-center text-sm text-slate-400">Loading…</p>
+        overview.loading && (
+          <LoadingState>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {Array.from({ length: 4 }, (_, i) => (
+                <Skeleton key={i} className="h-[92px] rounded-xl" />
+              ))}
+            </div>
+          </LoadingState>
+        )
       ) : (
         <>
-          <dl className="grid grid-cols-3 gap-3 text-sm">
-            <Stat label="Checked in now" value={data.currentlyCheckedIn.length} />
-            <Stat label="Attended today" value={data.attendedToday} />
-            <Stat label="Active employees" value={data.activeEmployees} />
-          </dl>
+          <StatGrid className={cn(!extraStat && 'lg:grid-cols-3')}>
+            <StatCard
+              label="Checked in now"
+              value={data.currentlyCheckedIn.length}
+              icon={UserCheck}
+              tone="green"
+            />
+            <StatCard
+              label="Attended today"
+              value={data.attendedToday}
+              icon={UserRound}
+              tone="teal"
+            />
+            <StatCard
+              label="Active employees"
+              value={data.activeEmployees}
+              icon={Users}
+              tone="blue"
+            />
+            {extraStat}
+          </StatGrid>
 
-          {data.currentlyCheckedIn.length === 0 ? (
-            <p className="py-2 text-sm text-slate-500">Nobody is checked in right now.</p>
-          ) : (
-            <ul className="divide-y divide-slate-100" aria-label="Currently checked in">
-              {data.currentlyCheckedIn.map((row) => (
-                <CheckedInItem
-                  key={row.sessionId}
-                  row={row}
-                  today={data.workDate}
-                  busy={closing === row.sessionId}
-                  disabled={closing !== null}
-                  onForceClose={() => void forceClose(row)}
-                />
-              ))}
-            </ul>
-          )}
+          <Card className="gap-0 py-0">
+            <div className="flex items-center justify-between gap-3 border-b px-5 py-3.5">
+              <h3 className="text-sm font-semibold text-foreground">On the clock</h3>
+              <StatusBadge tone={data.currentlyCheckedIn.length > 0 ? 'success' : 'neutral'} dot>
+                {data.currentlyCheckedIn.length} checked in
+              </StatusBadge>
+            </div>
+            {data.currentlyCheckedIn.length === 0 ? (
+              <EmptyState icon={Coffee} title="Nobody is checked in right now." className="py-8" />
+            ) : (
+              <ul className="divide-y" aria-label="Currently checked in">
+                {data.currentlyCheckedIn.map((row) => (
+                  <CheckedInItem
+                    key={row.sessionId}
+                    row={row}
+                    today={data.workDate}
+                    busy={closing === row.sessionId}
+                    disabled={closing !== null}
+                    onForceClose={() => void forceClose(row)}
+                  />
+                ))}
+              </ul>
+            )}
+          </Card>
         </>
       )}
+      {confirmDialog}
     </section>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-lg bg-slate-50 px-3 py-2">
-      <dt className="text-xs text-slate-500">{label}</dt>
-      <dd className="text-xl font-semibold tabular-nums text-slate-900">{value}</dd>
-    </div>
   );
 }
 
@@ -141,27 +180,34 @@ function CheckedInItem({
   // The session's work date (company timezone), to point out forgotten check-outs from earlier days.
   const startedOn = todayIn(APP_TIMEZONE, new Date(row.checkInAt));
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 py-3">
-      <div className="min-w-0">
-        <Link
-          href={`/admin/employees/${row.employee.id}`}
-          className="font-medium text-slate-900 hover:text-amber-700"
-        >
-          {row.employee.fullName}
-        </Link>
-        <span className="ml-2 font-mono text-xs text-slate-500">{row.employee.employeeCode}</span>
-        <p className="text-sm text-slate-500">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 transition-colors hover:bg-muted/40">
+      <InitialsAvatar name={row.employee.fullName} />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Link
+            href={`/admin/employees/${row.employee.id}`}
+            className="font-medium text-foreground hover:text-primary hover:underline"
+          >
+            {row.employee.fullName}
+          </Link>
+          <span className="font-mono text-xs text-muted-foreground">
+            {row.employee.employeeCode}
+          </span>
+          {row.exceedsMaxDuration && <StatusBadge tone="danger">Open too long</StatusBadge>}
+        </div>
+        <p className="text-sm text-muted-foreground tabular-nums">
           since {formatTime(row.checkInAt, APP_TIMEZONE)}
           {startedOn !== today && ` on ${formatWorkDate(startedOn)}`}
           {now > 0 && ` · ${formatDuration(elapsedSeconds(row.checkInAt, now))}`}
-          {row.exceedsMaxDuration && (
-            <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 ring-1 ring-inset ring-red-200">
-              Open too long
-            </span>
-          )}
         </p>
       </div>
-      <Button variant="danger" size="sm" onClick={onForceClose} disabled={disabled}>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={onForceClose}
+        disabled={disabled}
+        className="text-destructive-text hover:bg-destructive-soft hover:text-destructive-text"
+      >
         {busy ? 'Closing…' : 'Force close'}
       </Button>
     </li>

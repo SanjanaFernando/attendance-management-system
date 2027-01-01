@@ -1,15 +1,30 @@
 'use client';
 
+import { ChevronRight, Plus, SearchX } from 'lucide-react';
 import Link from 'next/link';
 import { type FormEvent, useState } from 'react';
+import { DataTable } from '@/components/app/DataTable';
+import { EmptyState } from '@/components/app/EmptyState';
+import { FilterBar, FilterField, SearchInput } from '@/components/app/FilterBar';
+import { InitialsAvatar } from '@/components/app/InitialsAvatar';
+import { PageHeader } from '@/components/app/PageHeader';
 import { Alert } from '@/components/Alert';
-import { Button } from '@/components/Button';
 import { Pagination } from '@/components/Pagination';
+import { Button } from '@/components/ui/button';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { useAuth } from '@/features/auth/auth-context';
 import { RoleBadge, UserStatusBadge } from '@/features/employees/badges';
 import { type EmployeeListQuery, listEmployees } from '@/features/employees/employees-api';
 import { errorMessage } from '@/lib/error-message';
-import type { Role, UserStatus } from '@/lib/types';
+import type { Role, UserDTO, UserStatus } from '@/lib/types';
 import { applyQuery, useApiResource } from '@/lib/use-api-resource';
 
 const PAGE_SIZE = 20;
@@ -23,6 +38,7 @@ export default function EmployeesPage() {
   const [role, setRole] = useState<'' | Role>('');
 
   const list = useApiResource(JSON.stringify(query), (signal) => listEmployees(api, query, signal));
+  const filtered = Boolean(query.search || query.status || query.role);
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -40,70 +56,74 @@ export default function EmployeesPage() {
     );
   }
 
+  function clearFilters() {
+    setSearch('');
+    setStatus('');
+    setRole('');
+    applyQuery(query, { page: 1, limit: PAGE_SIZE }, setQuery, list.reload);
+  }
+
+  const rows = list.data?.data ?? [];
+
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Employees</h1>
-          {list.data && (
-            <p className="mt-1 text-sm text-slate-500">{list.data.meta.total} in total</p>
-          )}
-        </div>
-        <Link
-          href="/admin/employees/new"
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
-        >
-          New employee
-        </Link>
-      </header>
+      <PageHeader
+        title="Employees"
+        description={
+          list.data
+            ? `${list.data.meta.total} ${list.data.meta.total === 1 ? 'person' : 'people'}${filtered ? ' match the filters' : ' in total'}`
+            : 'Everyone with an account'
+        }
+        actions={
+          <Button asChild>
+            <Link href="/admin/employees/new">
+              <Plus aria-hidden="true" />
+              New employee
+            </Link>
+          </Button>
+        }
+      />
 
-      <form
-        onSubmit={apply}
-        className="flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-      >
-        <label className="min-w-56 flex-1 text-sm">
-          <span className="mb-1 block font-medium text-slate-700">Search</span>
-          <input
-            type="search"
+      <FilterBar onSubmit={apply}>
+        <FilterField label="Search" htmlFor="employee-search" className="min-w-56 flex-1">
+          <SearchInput
+            id="employee-search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Name, email or employee code"
             maxLength={100}
-            className="w-full rounded-md border border-slate-300 px-3 py-1.5"
           />
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block font-medium text-slate-700">Status</span>
-          <select
+        </FilterField>
+        <FilterField label="Status" htmlFor="employee-status">
+          <NativeSelect
+            id="employee-status"
             value={status}
             onChange={(e) => setStatus(e.target.value as '' | UserStatus)}
-            className="rounded-md border border-slate-300 px-3 py-1.5"
           >
-            <option value="">All</option>
-            <option value="ACTIVE">Active</option>
-            <option value="INACTIVE">Inactive</option>
-          </select>
-        </label>
-        <label className="text-sm">
-          <span className="mb-1 block font-medium text-slate-700">Role</span>
-          <select
+            <NativeSelectOption value="">All statuses</NativeSelectOption>
+            <NativeSelectOption value="ACTIVE">Active</NativeSelectOption>
+            <NativeSelectOption value="INACTIVE">Inactive</NativeSelectOption>
+          </NativeSelect>
+        </FilterField>
+        <FilterField label="Role" htmlFor="employee-role">
+          <NativeSelect
+            id="employee-role"
             value={role}
             onChange={(e) => setRole(e.target.value as '' | Role)}
-            className="rounded-md border border-slate-300 px-3 py-1.5"
           >
-            <option value="">All</option>
-            <option value="EMPLOYEE">Employee</option>
-            <option value="ADMIN">Admin</option>
-          </select>
-        </label>
+            <NativeSelectOption value="">All roles</NativeSelectOption>
+            <NativeSelectOption value="EMPLOYEE">Employee</NativeSelectOption>
+            <NativeSelectOption value="ADMIN">Admin</NativeSelectOption>
+          </NativeSelect>
+        </FilterField>
         <Button type="submit">Search</Button>
-      </form>
+      </FilterBar>
 
       {list.error !== undefined && (
         <Alert
           tone="error"
           action={
-            <Button variant="secondary" size="sm" onClick={list.reload}>
+            <Button variant="outline" size="sm" onClick={list.reload}>
               Retry
             </Button>
           }
@@ -112,63 +132,124 @@ export default function EmployeesPage() {
         </Alert>
       )}
 
-      <section
-        className={`space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm ${list.loading ? 'opacity-60' : ''}`}
-        aria-busy={list.loading}
-      >
-        {!list.data ? (
-          <p className="py-6 text-center text-sm text-slate-400">Loading…</p>
-        ) : list.data.data.length === 0 ? (
-          <p className="py-6 text-center text-sm text-slate-500">No employees match.</p>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-sm">
-                <thead>
-                  <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    <th className="py-2 pr-4">Code</th>
-                    <th className="py-2 pr-4">Name</th>
-                    <th className="py-2 pr-4">Email</th>
-                    <th className="py-2 pr-4">Department</th>
-                    <th className="py-2 pr-4">Role</th>
-                    <th className="py-2">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {list.data.data.map((e) => (
-                    <tr key={e.id} className="text-slate-700 hover:bg-slate-50">
-                      <td className="whitespace-nowrap py-2 pr-4 font-mono text-xs">
-                        {e.employeeCode}
-                      </td>
-                      <td className="py-2 pr-4">
-                        <Link
-                          href={`/admin/employees/${e.id}`}
-                          className="font-medium text-slate-900 hover:text-amber-700"
-                        >
-                          {e.fullName}
-                        </Link>
-                      </td>
-                      <td className="py-2 pr-4">{e.email}</td>
-                      <td className="py-2 pr-4">{e.department ?? '—'}</td>
-                      <td className="py-2 pr-4">
-                        <RoleBadge role={e.role} />
-                      </td>
-                      <td className="py-2">
-                        <UserStatusBadge status={e.status} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+      <DataTable
+        ready={list.data !== undefined}
+        loading={list.loading}
+        skeletonColumns={6}
+        empty={
+          rows.length === 0 && (
+            <EmptyState
+              icon={SearchX}
+              title="No employees match."
+              description={filtered ? 'Try a different search or clear the filters.' : undefined}
+              action={
+                filtered && (
+                  <Button variant="outline" size="sm" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
+                )
+              }
+            />
+          )
+        }
+        footer={
+          list.data && (
             <Pagination
               meta={list.data.meta}
               disabled={list.loading}
               onPage={(page) => setQuery((q) => ({ ...q, page }))}
             />
-          </>
-        )}
-      </section>
+          )
+        }
+      >
+        {/* Desktop and tablet: a table. Phones: stacked rows, so nothing scrolls sideways. */}
+        <div className="hidden md:block">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>Employee</TableHead>
+                <TableHead>Code</TableHead>
+                <TableHead>Email</TableHead>
+                <TableHead>Department</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>
+                  <span className="sr-only">Open</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((e) => (
+                <TableRow key={e.id}>
+                  <TableCell>
+                    <div className="flex items-center gap-3">
+                      <InitialsAvatar name={e.fullName} />
+                      <div className="min-w-0">
+                        <Link
+                          href={`/admin/employees/${e.id}`}
+                          className="font-medium text-foreground hover:text-primary hover:underline"
+                        >
+                          {e.fullName}
+                        </Link>
+                        <p className="text-xs text-muted-foreground">{e.designation ?? '—'}</p>
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">{e.employeeCode}</TableCell>
+                  <TableCell className="max-w-64 truncate text-muted-foreground">
+                    {e.email}
+                  </TableCell>
+                  <TableCell>{e.department ?? '—'}</TableCell>
+                  <TableCell>
+                    <RoleBadge role={e.role} />
+                  </TableCell>
+                  <TableCell>
+                    <UserStatusBadge status={e.status} />
+                  </TableCell>
+                  <TableCell className="w-10 text-right">
+                    <Button asChild variant="ghost" size="icon-sm">
+                      <Link href={`/admin/employees/${e.id}`} aria-label={`Open ${e.fullName}`}>
+                        <ChevronRight aria-hidden="true" />
+                      </Link>
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+        <ul className="divide-y md:hidden">
+          {rows.map((e) => (
+            <EmployeeListItem key={e.id} employee={e} />
+          ))}
+        </ul>
+      </DataTable>
     </div>
+  );
+}
+
+function EmployeeListItem({ employee: e }: { employee: UserDTO }) {
+  return (
+    <li>
+      <Link
+        href={`/admin/employees/${e.id}`}
+        className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50"
+      >
+        <InitialsAvatar name={e.fullName} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium text-foreground">{e.fullName}</span>
+          <span className="block truncate text-xs text-muted-foreground">
+            <span className="font-mono">{e.employeeCode}</span>
+            {e.department && ` · ${e.department}`}
+            {e.designation && ` · ${e.designation}`}
+          </span>
+          <span className="mt-1.5 flex items-center gap-2">
+            <UserStatusBadge status={e.status} />
+            <RoleBadge role={e.role} />
+          </span>
+        </span>
+        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      </Link>
+    </li>
   );
 }
