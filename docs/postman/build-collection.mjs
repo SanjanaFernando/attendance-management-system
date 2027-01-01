@@ -3,8 +3,16 @@
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { format, resolveConfig } from 'prettier';
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+/** Writes `data` as Prettier-formatted JSON, so the output passes `npm run format:check` as generated. */
+async function writeJson(file, data) {
+  const path = join(here, file);
+  const options = await resolveConfig(path);
+  writeFileSync(path, await format(JSON.stringify(data, null, 2), { ...options, filepath: path }));
+}
 
 const bearer = (tokenVar) => ({
   type: 'bearer',
@@ -30,7 +38,11 @@ const req = ({ name, method, path, query = [], body, auth, events, description }
         raw:
           `{{baseUrl}}/${segments.join('/')}` +
           (query.some((q) => !q.disabled)
-            ? '?' + query.filter((q) => !q.disabled).map((q) => `${q.key}=${q.value}`).join('&')
+            ? '?' +
+              query
+                .filter((q) => !q.disabled)
+                .map((q) => `${q.key}=${q.value}`)
+                .join('&')
             : ''),
         host: ['{{baseUrl}}'],
         path: segments,
@@ -48,7 +60,10 @@ const req = ({ name, method, path, query = [], body, auth, events, description }
 
 const q = (key, value, description, disabled = true) => ({ key, value, description, disabled });
 
-const paging = [q('page', '1', 'Page number, min 1 (default 1)'), q('limit', '20', '1–100 (default 20)')];
+const paging = [
+  q('page', '1', 'Page number, min 1 (default 1)'),
+  q('limit', '20', '1–100 (default 20)'),
+];
 
 const saveToken = (varName) =>
   test([
@@ -88,7 +103,8 @@ const collection = {
           auth: { type: 'noauth' },
           body: { email: '{{adminEmail}}', password: '{{adminPassword}}' },
           events: saveToken('adminToken'),
-          description: 'Rate-limited per email and IP. Returns { data: { accessToken, tokenType, expiresIn, user } }.',
+          description:
+            'Rate-limited per email and IP. Returns { data: { accessToken, tokenType, expiresIn, user } }.',
         }),
         req({
           name: 'Login (employee)',
@@ -187,7 +203,7 @@ const collection = {
           method: 'POST',
           path: '/employees/{{employeeId}}/reset-password',
           body: { newPassword: 'TempPassw0rd' },
-          description: 'Sets a temporary password and revokes the employee\'s tokens. Returns 204.',
+          description: "Sets a temporary password and revokes the employee's tokens. Returns 204.",
         }),
       ],
     },
@@ -305,18 +321,18 @@ const environment = (name, baseUrl) => ({
   _postman_variable_scope: 'environment',
 });
 
-writeFileSync(
-  join(here, 'LessTaxi-HR-Attendance.postman_collection.json'),
-  JSON.stringify(collection, null, 2) + '\n',
-);
+await writeJson('LessTaxi-HR-Attendance.postman_collection.json', collection);
 const environments = {
-  'LessTaxi-Local.postman_environment.json': environment('LessTaxi Local', 'http://localhost:4000/api/v1'),
+  'LessTaxi-Local.postman_environment.json': environment(
+    'LessTaxi Local',
+    'http://localhost:4000/api/v1',
+  ),
   'LessTaxi-Production.postman_environment.json': environment(
     'LessTaxi Production',
     'https://lesstaxi-api.onrender.com/api/v1',
   ),
 };
 for (const [file, env] of Object.entries(environments)) {
-  writeFileSync(join(here, file), JSON.stringify(env, null, 2) + '\n');
+  await writeJson(file, env);
 }
 console.log('Wrote collection and environments.');

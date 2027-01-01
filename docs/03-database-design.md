@@ -206,12 +206,22 @@ A transaction would *open* a gap: a check-in could insert while the transaction 
 
 ### 6.4 Last-admin guard
 
+A pre-check alone is not enough. When the last two active admins deactivate or demote each other at the same moment, both requests count two active admins, both write, and none is left. MongoDB has no constraint for "at least one document matches". A transaction doesn't help either: snapshot isolation allows this write skew, and deactivation must not run in a transaction anyway (§6.3). So the guard has two parts (`users.service.ts`):
+
+1. **Pre-check (fast path).** Count the active admins and refuse with `LAST_ADMIN` if removing the target would leave none. This needs no write, so the usual refusal has no side effects.
+2. **Re-check after the write.** Every write that removes an active admin (deactivation step 1, or the role change in a demotion) counts again. If the count is 0, it undoes its own write and refuses with `LAST_ADMIN`.
+
 ```ts
-const activeAdmins = await User.countDocuments({ role: 'ADMIN', status: 'ACTIVE' });
-if (target.role === 'ADMIN' && activeAdmins <= 1) throw new AppError('LAST_ADMIN', …);
+write → countDocuments({ role: 'ADMIN', status: 'ACTIVE' }) → if 0: undo, throw LAST_ADMIN
 ```
 
-There is a small race window: two admins deactivating each other at the same moment. The self-modification ban already blocks the common case. This is accepted at the expected scale and noted as a known limitation.
+Whichever write drops the count to zero sees zero on its own re-check and undoes itself. So two admins removing each other at once may both be refused, but never both succeed. Details:
+
+- **Deactivation.** The re-check runs before step 3 (closing the session), so a refused deactivation closes no session. The undo is conditional on this call's `deactivatedAt`/`deactivatedBy`. It keeps the `tokenVersion` increment, because restoring it could revive tokens that a concurrent admin password reset meant to revoke. The refused admin just signs in again.
+- **Demotion.** `PATCH /employees/:id` first changes only the role (with the re-check), then applies the other fields. If that second write fails (for example `DUPLICATE_EMAIL`), the role is restored, so the request is still all or nothing.
+- **Brief window.** Between a write and its undo, the target is briefly inactive or demoted. A request from that admin during those milliseconds gets `401` or `403`, as it would after a real deactivation or demotion. A check-in by that admin that lands in the window is closed by the check-in race guard (§6.1, `closeReason: DEACTIVATION`) and stays closed after the undo. The admin checks in again.
+
+Tested deterministically in `tests/integration/employees/last-admin.race.test.ts` (testing strategy §6.6).
 
 ### 6.5 Summary report aggregation (sketch)
 

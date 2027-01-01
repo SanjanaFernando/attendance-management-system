@@ -74,10 +74,52 @@ export async function getEmployee(id: string): Promise<UserDTO> {
   return toUserDTO(user);
 }
 
+const countActiveAdmins = () => User.countDocuments({ role: 'ADMIN', status: 'ACTIVE' });
+
+/**
+ * The last-admin rule (BR-12) under concurrency (docs/03-database-design.md §6.4).
+ *
+ * A count-then-write pre-check alone is not enough: two admins removing each other at the same moment
+ * both count two active admins, both write, and none is left. MongoDB has no cross-document constraint
+ * for "at least one", and a transaction would not help either (snapshot isolation allows this write
+ * skew, and deactivation must not run in one, §6.3). So every write that removes an active admin is
+ * followed by a re-check, and undone if it left zero:
+ *
+ *   write → count active admins → if 0: undo the write, refuse with LAST_ADMIN
+ *
+ * Whichever write drops the count to zero sees zero on its own re-check and undoes itself. Two admins
+ * removing each other at once may therefore both be refused, but can never both succeed.
+ */
+async function refuseIfNoActiveAdminLeft(undo: () => Promise<unknown>): Promise<void> {
+  if ((await countActiveAdmins()) > 0) return;
+  await undo();
+  throw new AppError('LAST_ADMIN');
+}
+
+const restoreAdminRole = (id: Types.ObjectId) =>
+  User.updateOne({ _id: id, role: 'EMPLOYEE' }, { $set: { role: 'ADMIN' } });
+
+/**
+ * Step 1 of a demotion: changes only the role, then applies the last-admin re-check.
+ * Returns whether this call changed the role (false if a concurrent request already demoted them).
+ */
+async function demoteAdmin(id: Types.ObjectId): Promise<boolean> {
+  const demoted = await User.findOneAndUpdate(
+    { _id: id, role: 'ADMIN' },
+    { $set: { role: 'EMPLOYEE' } },
+    { returnDocument: 'after' },
+  );
+  if (!demoted) return false;
+  if (demoted.status === 'ACTIVE') await refuseIfNoActiveAdminLeft(() => restoreAdminRole(id));
+  return true;
+}
+
 /**
  * Applies a partial profile update. Business rules (BR-12, FR-EMP-09):
  * - an admin cannot demote themselves (CANNOT_MODIFY_SELF)
- * - demoting the last active admin is refused (LAST_ADMIN)
+ * - demoting the last active admin is refused (LAST_ADMIN), also under concurrency
+ * A demotion changes the role first (with the last-admin re-check), then the other fields. If the
+ * second write fails (e.g. DUPLICATE_EMAIL), the role is restored, so the request is all or nothing.
  */
 export async function updateEmployee(
   id: string,
@@ -88,25 +130,31 @@ export async function updateEmployee(
   if (!target) throw notFound();
 
   const isDemotion = target.role === 'ADMIN' && input.role === 'EMPLOYEE';
+  let demotedHere = false;
   if (isDemotion) {
     if (target._id.toString() === actor.userId) {
       throw new AppError('CANNOT_MODIFY_SELF', 'You cannot remove your own admin role');
     }
-    if (target.status === 'ACTIVE') {
-      // Through the API the actor is itself an active admin, so this only triggers in a race between
-      // two admins. Kept as a safety net (accepted race window: docs/03-database-design.md §6.4).
-      const activeAdmins = await User.countDocuments({ role: 'ADMIN', status: 'ACTIVE' });
-      if (activeAdmins <= 1) throw new AppError('LAST_ADMIN');
+    // Fast path: refuse before writing anything. Through the API the actor is itself an active admin,
+    // so this only triggers in a race; demoteAdmin() re-checks after its write for the rest.
+    if (target.status === 'ACTIVE' && (await countActiveAdmins()) <= 1) {
+      throw new AppError('LAST_ADMIN');
     }
+    demotedHere = await demoteAdmin(target._id);
   }
 
-  const updated = await User.findByIdAndUpdate(
-    id,
-    { $set: input },
-    { returnDocument: 'after', runValidators: true },
-  );
-  if (!updated) throw notFound(); // removed between the read and the write
-  return toUserDTO(updated);
+  try {
+    const updated = await User.findByIdAndUpdate(
+      id,
+      { $set: input },
+      { returnDocument: 'after', runValidators: true },
+    );
+    if (!updated) throw notFound(); // removed between the read and the write
+    return toUserDTO(updated);
+  } catch (err) {
+    if (demotedHere) await restoreAdminRole(target._id);
+    throw err;
+  }
 }
 
 export interface DeactivationResult {
@@ -119,6 +167,7 @@ export interface DeactivationResult {
  *
  * Two steps, in this order and deliberately WITHOUT a transaction (docs/03-database-design.md §6.3):
  *   1. set INACTIVE (+ deactivatedAt/By) and increment tokenVersion, which revokes every token at once
+ *   1b. if the target is an admin: undo step 1 and refuse with LAST_ADMIN if no active admin is left
  *   2. close any OPEN session with closeReason DEACTIVATION
  * Together with the check-in race guard this covers every interleaving with a concurrent check-in.
  * Step 1 is conditional on status ACTIVE, so concurrent deactivations change the user only once.
@@ -140,10 +189,10 @@ export async function deactivateEmployee(id: string, actor: Actor): Promise<Deac
     throw new AppError('ALREADY_INACTIVE');
   }
 
-  if (target.role === 'ADMIN') {
-    // Unreachable through the API (the caller is a different active admin); a race safety net (BR-12).
-    const activeAdmins = await User.countDocuments({ role: 'ADMIN', status: 'ACTIVE' });
-    if (activeAdmins <= 1) throw new AppError('LAST_ADMIN');
+  // Fast path for BR-12: refuse before writing anything. Through the API the caller is a different
+  // active admin, so this only triggers in a race; step 1b re-checks after the write for the rest.
+  if (target.role === 'ADMIN' && (await countActiveAdmins()) <= 1) {
+    throw new AppError('LAST_ADMIN');
   }
 
   const now = clock.now();
@@ -160,6 +209,18 @@ export async function deactivateEmployee(id: string, actor: Actor): Promise<Deac
   if (!deactivated) {
     // A concurrent request deactivated them first (and is closing the session itself).
     throw new AppError('ALREADY_INACTIVE');
+  }
+
+  // Step 1b (BR-12): undo and refuse if this left no active admin. It runs before step 2, so a refused
+  // deactivation closes no session. The tokenVersion increment is kept: restoring it could revive
+  // tokens that a concurrent admin password reset meant to revoke, so the admin just signs in again.
+  if (deactivated.role === 'ADMIN') {
+    await refuseIfNoActiveAdminLeft(() =>
+      User.updateOne(
+        { _id: employeeId, status: 'INACTIVE', deactivatedAt: now, deactivatedBy: actorId },
+        { $set: { status: 'ACTIVE', deactivatedAt: null, deactivatedBy: null } },
+      ),
+    );
   }
 
   // Step 2

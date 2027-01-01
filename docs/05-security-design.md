@@ -137,7 +137,7 @@ Organised by the OWASP API Security Top 10 (2023), plus a few web-specific items
 - Behind a reverse proxy (e.g. Render), the limiter keys on the client IP only if `TRUST_PROXY` is set to the number of proxy hops (T29). Otherwise every client shares the proxy's IP. The default `0` ignores `X-Forwarded-For` entirely, so a client can't spoof its IP to escape the limit when no proxy is in front. Both cases are tested in `tests/integration/auth/rate-limit.test.ts`.
 - Tokens are not bound to a device. There are no refresh tokens and no "log out everywhere" button (a password change does achieve it).
 - No MFA, no account lockout. Rate limiting is the brute-force control.
-- The last-admin check has a theoretical race between two simultaneous admin operations (see database design §6.4).
+- When the last two active admins remove each other at the same moment, both requests can be refused with `LAST_ADMIN` (database design §6.4). The system never ends up with zero active admins. A refused deactivation still signs that admin out.
 - `sessionStorage` tokens can be read by injected script. That risk is accepted given CSP and React escaping (ADR-004).
 
 ## 6. Security checklist (verified in T20, 2026-12-31)
