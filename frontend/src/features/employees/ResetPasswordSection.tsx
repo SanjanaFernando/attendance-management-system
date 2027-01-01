@@ -4,7 +4,6 @@ import { KeyRound } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useConfirmDialog } from '@/components/app/ConfirmationDialog';
 import { Alert } from '@/components/Alert';
-import { TextField } from '@/components/Field';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useAuth } from '@/features/auth/auth-context';
@@ -13,6 +12,7 @@ import { fieldErrors } from '@/lib/field-errors';
 import { meetsPasswordPolicy, PASSWORD_POLICY_HINT } from '@/lib/password-policy';
 import type { UserDTO } from '@/lib/types';
 import { resetEmployeePassword } from './employees-api';
+import { TemporaryPasswordField } from './TemporaryPasswordField';
 
 /**
  * Admin sets a temporary password for someone else (FR-EMP-08). Not shown on the admin's own record:
@@ -44,7 +44,8 @@ export function ResetPasswordSection({
 
     const ok = await confirm({
       title: `Set a new password for ${employee.fullName}?`,
-      description: 'They will be signed out everywhere and must sign in with the new password.',
+      description:
+        'They will be signed out everywhere, must sign in with the new password, and will be asked to change it.',
       confirmLabel: 'Set password',
     });
     if (!ok) return;
@@ -55,7 +56,7 @@ export function ResetPasswordSection({
       setPassword('');
       setNotice({
         tone: 'success',
-        text: `Password set. Give it to ${employee.fullName} securely and ask them to change it after signing in.`,
+        text: `Password set. Give it to ${employee.fullName} securely. They must change it when they next sign in.`,
       });
     } catch (err) {
       const byField = fieldErrors(err);
@@ -78,17 +79,14 @@ export function ResetPasswordSection({
       </p>
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       <form onSubmit={onSubmit} noValidate className="space-y-3">
-        <TextField
+        <TemporaryPasswordField
           id="newPassword"
           label="New temporary password"
-          type="password"
-          autoComplete="new-password"
           required
-          maxLength={72}
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={setPassword}
           error={error}
-          hint={PASSWORD_POLICY_HINT}
+          hint={`Generate one or type ${PASSWORD_POLICY_HINT.toLowerCase()}`}
           disabled={disabled || submitting}
         />
         <Button type="submit" variant="outline" disabled={disabled || submitting}>

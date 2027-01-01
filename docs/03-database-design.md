@@ -30,6 +30,7 @@ erDiagram
         string phone "optional"
         date joinedOn "optional"
         int tokenVersion "default 0"
+        bool mustChangePassword "default false"
         date lastLoginAt "nullable"
         date deactivatedAt "nullable"
         ObjectId deactivatedBy FK "nullable"
@@ -70,6 +71,7 @@ Referencing rather than embedding: sessions grow without bound and are queried i
 | `phone` | string | | trim, max 20, `^[0-9+\-() ]+$` |
 | `joinedOn` | Date | | date only (stored at 00:00 UTC) |
 | `tokenVersion` | number | ✅ | default `0`. Incremented on password change/reset and deactivation. |
+| `mustChangePassword` | boolean | ✅ | default `false`. Set to `true` when an admin sets the password (create, reset). Cleared when the user changes it. While `true`, the API allows only `/auth/me` and change password (API spec §2.6). A missing value (documents created before the field) counts as `false`. |
 | `lastLoginAt` | Date | | set on successful login |
 | `deactivatedAt` | Date | | set on deactivation, cleared on reactivation |
 | `deactivatedBy` | ObjectId → users | | admin who deactivated |

@@ -1,6 +1,6 @@
 # 07 — Implementation Tasks
 
-> **Status:** v1.2. All P0 tasks are done except T01 (see the Status column). All P1 tasks (T22–T25) and P2 tasks T26–T28 are done. T29 is ready to deploy by hand. Each task is a small, separately reviewable step (CLAUDE.md: never implement the whole application in one step). Work through the tasks in order. Every task ends with its tests run and a report of files changed, tests run and open issues.
+> **Status:** v1.3. All P0 tasks are done, including T01 (brief checked) and the tasks it produced (T30–T31). All P1 tasks (T22–T25, T32) and P2 tasks T26–T28 are done. T29 is ready to deploy by hand. Each task is a small, separately reviewable step (CLAUDE.md: never implement the whole application in one step). Work through the tasks in order. Every task ends with its tests run and a report of files changed, tests run and open issues.
 
 **Priority:** **P0** = required, **P1** = should have, **P2** = optional. Finish all P0 tasks before starting P1 work.
 
@@ -8,7 +8,7 @@
 
 | # | Task | Priority | Depends on | Done when | Status |
 |---|---|:-:|---|---|:-:|
-| T01 | Confirm the assignment brief against `01-requirements.md` §7. Update the docs if anything differs. | P0 | — | Assumptions confirmed or docs amended | ⏳ brief not yet provided. Timezone, deployment and correction policy were confirmed. |
+| T01 | Confirm the assignment brief against `01-requirements.md` §7. Update the docs if anything differs. | P0 | — | Assumptions confirmed or docs amended | ✅ brief checked (`01-requirements.md` v1.2, §9). It added FR-AUTH-07 and FR-UI-08 (T30, T31). |
 | T02 | Root workspace, `backend/` package, TS strict, ESLint/Prettier, `git init`, `.gitignore`, `.env.example` | P0 | T01 | `npm run build -w backend` passes | ✅ |
 | T03 | `config/env.ts` (Zod), `db/connect.ts`, `app.ts`/`server.ts`, helmet, CORS, JSON limit, request id + logger, `/health` | P0 | T02 | Health test green | ✅ |
 | T04 | `AppError`, error catalogue, `errorHandler`, `notFound`, `validate` middleware | P0 | T03 | Error-mapping unit tests green | ✅ |
@@ -37,6 +37,9 @@
 | T27 | `seed:demo` script with sample employees and sessions | P2 | T10 | Script runs idempotently | ✅ |
 | T28 | Playwright smoke test (login → check-in → check-out) | P2 | T16 | Test green | ✅ |
 | T29 | Deployment (e.g. Vercel + Render + Atlas) | P2 | T21 | App reachable. ADR-004 revisited. | ✅ deployment guide (`08-deployment.md`), `TRUST_PROXY` support, ADR-004 revisited. ⏳ the live deployment is done by hand in the provider websites. |
+| T30 | Forced change of an admin-set temporary password (FR-AUTH-07): `mustChangePassword` flag, `403 PASSWORD_CHANGE_REQUIRED` in `authenticate` (on by default), "Set your new password" screen | P0 | T01, T11 | Integration, component and Playwright tests green | ✅ |
+| T31 | Generate a temporary password in the create and reset forms (FR-UI-08) | P0 | T30 | Unit and component tests green | ✅ |
+| T32 | Close the last-admin race: undo and refuse a write that leaves zero active admins (`03-database-design.md` §6.4) | P1 | T11 | Deterministic race test green | ✅ |
 
 ## Dependency overview
 
@@ -62,6 +65,9 @@ flowchart LR
     T15 --> T18
     T15 --> T19
     T19 --> T20 --> T21
+    T01 --> T30 --> T31
+    T11 --> T30
+    T11 --> T32
 ```
 
 ## Risks and mitigations

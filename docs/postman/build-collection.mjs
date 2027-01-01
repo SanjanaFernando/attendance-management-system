@@ -104,7 +104,8 @@ const collection = {
           body: { email: '{{adminEmail}}', password: '{{adminPassword}}' },
           events: saveToken('adminToken'),
           description:
-            'Rate-limited per email and IP. Returns { data: { accessToken, tokenType, expiresIn, user } }.',
+            'Rate-limited per email and IP. Returns { data: { accessToken, tokenType, expiresIn, user } }. ' +
+            'If user.mustChangePassword is true, only GET /auth/me and PATCH /auth/me/password work until the password is changed (other routes: 403 PASSWORD_CHANGE_REQUIRED).',
         }),
         req({
           name: 'Login (employee)',
@@ -172,7 +173,7 @@ const collection = {
             'if (id) pm.environment.set("employeeId", id);',
           ]),
           description:
-            'Required: employeeCode (3–20 chars, A-Z 0-9 -), fullName, email, password. role defaults to EMPLOYEE. ' +
+            'Required: employeeCode (3–20 chars, A-Z 0-9 -), fullName, email, password (temporary: the employee must change it at first sign-in). role defaults to EMPLOYEE. ' +
             'Saves the new id to employeeId.',
         }),
         req({ name: 'Get employee', method: 'GET', path: '/employees/{{employeeId}}' }),
@@ -203,7 +204,8 @@ const collection = {
           method: 'POST',
           path: '/employees/{{employeeId}}/reset-password',
           body: { newPassword: 'TempPassw0rd' },
-          description: "Sets a temporary password and revokes the employee's tokens. Returns 204.",
+          description:
+            "Sets a temporary password and revokes the employee's tokens. The employee must change it at next sign-in (mustChangePassword). Returns 204.",
         }),
       ],
     },

@@ -64,6 +64,8 @@ export async function createEmployee(
     ...profile,
     passwordHash: await hashPassword(password, options.bcryptCost),
     status: 'ACTIVE',
+    // The admin chose this password, so the employee must replace it after signing in.
+    mustChangePassword: true,
   });
   return toUserDTO(user);
 }
@@ -255,6 +257,7 @@ export async function reactivateEmployee(id: string): Promise<UserDTO> {
 
 /**
  * Admin sets a temporary password (FR-EMP-08, A-10) and revokes the employee's tokens (BR-13).
+ * The employee must change it after signing in (mustChangePassword, FR-AUTH-07).
  * Works on inactive employees too, so an account can be prepared before it is reactivated.
  * Not on the caller's own account: that would let a stolen admin token set a new password without
  * knowing the current one, so admins change their own password via PATCH /auth/me/password.
@@ -271,7 +274,10 @@ export async function resetEmployeePassword(
   const result = await User.updateOne(
     { _id: id },
     {
-      $set: { passwordHash: await hashPassword(newPassword, options.bcryptCost) },
+      $set: {
+        passwordHash: await hashPassword(newPassword, options.bcryptCost),
+        mustChangePassword: true,
+      },
       $inc: { tokenVersion: 1 },
     },
   );

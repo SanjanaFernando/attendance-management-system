@@ -88,6 +88,7 @@ The implementation's source of truth is `ERROR_CATALOGUE` in `backend/src/lib/er
 | 401 | `INVALID_CREDENTIALS` | Wrong email or password, **or** inactive account (deliberately the same message) |
 | 401 | `INVALID_CURRENT_PASSWORD` | Change-password with a wrong current password |
 | 403 | `FORBIDDEN` | Authenticated but the role is not allowed |
+| 403 | `PASSWORD_CHANGE_REQUIRED` | The user still has an admin-set temporary password (`mustChangePassword`). Returned by every authenticated route except `GET /auth/me` and `PATCH /auth/me/password` (§2.6). |
 | 404 | `NOT_FOUND` | Resource or route not found. An unsupported method on a known path also returns 404 (no 405). |
 | 409 | `CONFLICT` | Unique-index violation not covered by a more specific code (fallback) |
 | 409 | `DUPLICATE_EMAIL` | Email already used |
@@ -114,6 +115,7 @@ interface UserDTO {
   email: string;
   role: Role;
   status: UserStatus;
+  mustChangePassword: boolean;  // true until the user replaces an admin-set temporary password (§2.6)
   department: string | null;
   designation: string | null;
   phone: string | null;
@@ -145,6 +147,16 @@ interface AdminAttendanceSessionDTO extends AttendanceSessionDTO {
   employee: EmployeeRefDTO;
 }
 ```
+
+### 2.6 Temporary passwords (FR-AUTH-07)
+
+A password chosen by an admin is temporary. The employee must replace it after their first successful login.
+
+- `POST /employees` (§3.6) and `POST /employees/:id/reset-password` (§3.11) set `mustChangePassword: true`. A successful `PATCH /auth/me/password` (§3.4) sets it to `false`.
+- Login still succeeds and returns a token. `user.mustChangePassword` in the response tells the client to ask for a new password.
+- While the flag is set, the token works only for `GET /auth/me` and `PATCH /auth/me/password`. Every other authenticated route returns `403 PASSWORD_CHANGE_REQUIRED`. The check is in the `authenticate` middleware and is **on by default**, so a newly added route is covered without extra code.
+- The check runs after the 401 checks (valid token, active user, matching `tokenVersion`), and before role checks. A flagged employee calling an admin route gets `PASSWORD_CHANGE_REQUIRED`, not `FORBIDDEN`.
+- Seeded users (`seed:admin`, `seed:demo`) set their own password through environment variables, so they are not flagged. User documents created before this field existed have no value and count as not flagged, so no migration is needed.
 
 ## 3. Endpoints
 
@@ -189,11 +201,13 @@ Request:
 
 Errors: `400 VALIDATION_ERROR`, `401 INVALID_CREDENTIALS`, `429 RATE_LIMITED`.
 
+If `user.mustChangePassword` is `true`, the client must ask for a new password before anything else (§2.6).
+
 ---
 
 ### 3.3 `GET /auth/me`
 
-`200 { "data": UserDTO }`. Errors: `401`.
+`200 { "data": UserDTO }`. Errors: `401`. Allowed while `mustChangePassword` is set (§2.6).
 
 ---
 
@@ -210,6 +224,8 @@ Password policy (`newPassword`): 8–72 bytes, at least one letter and one digit
 Rate limit: `LOGIN_RATE_LIMIT_MAX` **failed** attempts (any 4xx, including validation errors) per **user** per `LOGIN_RATE_LIMIT_WINDOW_MIN` (default 5 / 15 min), keyed on the authenticated user id, so a stolen token cannot be used to guess the current password. Successful changes don't count. Checked after authentication, before validation. `429` carries `Retry-After`.
 
 A wrong current password is `401 INVALID_CURRENT_PASSWORD`, which does **not** end the session: the frontend stays signed in and only shows the message. Two concurrent changes cannot both succeed: the update is conditional on the hash that was verified, so the second gets `401 UNAUTHENTICATED` (its token was revoked by the first). The response carries `Cache-Control: no-store`.
+
+Allowed while `mustChangePassword` is set, and clears it on success (§2.6).
 
 `200`: returns a **new** token, because `tokenVersion` was incremented and all older tokens, including the current one, are now invalid.
 
@@ -260,7 +276,7 @@ Request:
 
 `role` defaults to `EMPLOYEE`. `department`, `designation`, `phone` and `joinedOn` are optional (omit them rather than sending empty strings). `password` follows the §3.4 policy. `joinedOn` must be a real calendar date (`2026-02-30` → 400). `status` is always `ACTIVE` on create, and any other key → 400.
 
-`201 { "data": UserDTO }`, with a `Location: /api/v1/employees/{id}` header.
+`201 { "data": UserDTO }`, with a `Location: /api/v1/employees/{id}` header. The new user has `mustChangePassword: true`: `password` is temporary (§2.6).
 
 Errors: `400`, `401`, `403`, `409 DUPLICATE_EMAIL`, `409 DUPLICATE_EMPLOYEE_CODE`.
 
@@ -314,7 +330,7 @@ Body `{}`. `200 { "data": UserDTO }` (`status ACTIVE`, `deactivatedAt null`). Er
 
 ### 3.11 `POST /employees/:id/reset-password` (ADMIN)
 
-Body: `{ "newPassword": "Temp-pass-456" }` (§3.4 policy, strict). Increments `tokenVersion`, so the employee is signed out everywhere.
+Body: `{ "newPassword": "Temp-pass-456" }` (§3.4 policy, strict). Increments `tokenVersion`, so the employee is signed out everywhere, and sets `mustChangePassword: true` (§2.6).
 `204 No Content`. Errors: `400`, `401`, `403`, `404`, `409 CANNOT_MODIFY_SELF`.
 
 - Works on inactive employees too, so an account can be prepared before reactivation. They still cannot sign in until reactivated.

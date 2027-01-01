@@ -12,6 +12,10 @@ export const ERROR_CATALOGUE = {
   INVALID_CREDENTIALS: { status: 401, message: 'Invalid email or password' },
   INVALID_CURRENT_PASSWORD: { status: 401, message: 'Current password is incorrect' },
   FORBIDDEN: { status: 403, message: 'You do not have permission to perform this action' },
+  PASSWORD_CHANGE_REQUIRED: {
+    status: 403,
+    message: 'You must change your temporary password before continuing',
+  },
   NOT_FOUND: { status: 404, message: 'Resource not found' },
   CONFLICT: { status: 409, message: 'The request conflicts with existing data' },
   DUPLICATE_EMAIL: { status: 409, message: 'Email is already in use' },

@@ -23,7 +23,7 @@ An internal tool for LessTaxi:
 ## Features
 
 **Employees** (and admins, who are employees too):
-- Sign in with email and password.
+- Sign in with email and password. Someone whose password was set by an admin must choose their own password first, and the API blocks everything else until they do.
 - Check in and check out from the dashboard. A live timer runs while checked in, and today's sessions and worked time are shown. The dashboard re-checks the server every minute and when the tab is shown again, so a session closed elsewhere (another tab, or an admin force-close) stops counting without a manual refresh.
 - Multiple sessions per day are allowed, but only one can be open at a time. A database index enforces this, including when two tabs or devices click at the same moment.
 - View their own history, filtered by date range and status.
@@ -34,7 +34,7 @@ An internal tool for LessTaxi:
   - list employees, with search by name, email or code, filters and pagination;
   - create employees and edit their profile or role;
   - deactivate and reactivate an employee;
-  - set a temporary password for an employee.
+  - set a temporary password for an employee, typed or generated with one click (**Generate**, then **Copy**).
 - Deactivating someone signs them out at once and closes their open session. Their history is kept.
 - A "Today" overview on the dashboard (admins only): who is checked in right now (including sessions forgotten since an earlier day), how many attended today, and a **force-close** action for forgotten check-outs. The close time is always the server's.
 - See all attendance, filtered by employee, dates and status.
@@ -47,6 +47,7 @@ An internal tool for LessTaxi:
 - Every request is validated with Zod, and unknown fields are rejected.
 - Login and change-password are rate-limited, and error messages don't reveal which emails exist.
 - Tokens are revoked instantly on deactivation, password change and password reset.
+- A temporary password set by an admin must be replaced at first sign-in. This is enforced by the API, not just the UI.
 - CSV exports neutralise spreadsheet formulas in names (CSV injection).
 - The frontend sends security headers, including a Content-Security-Policy.
 
@@ -239,12 +240,10 @@ Conventions:
 
 ## Known limitations
 
-All required (P0) and P1 tasks are done, plus the P2 tasks T26–T28 (CSV export, demo data, browser smoke test). The deployment guide (T29) is written. These are the known gaps; the planned follow-ups are tracked in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
-
-**Not built yet (planned):**
-- **No forced password change.** After an admin reset, the admin asks the employee to change the temporary password, but the app doesn't enforce it (A-13).
+Every requirement in the assignment brief is built. [docs/01-requirements.md](docs/01-requirements.md) §9 maps each item in the brief to where it is implemented. All P0 and P1 tasks are done, plus the P2 tasks T26–T28 (CSV export, demo data, browser smoke test), and the deployment guide (T29) is written. Task status is in [docs/07-implementation-roadmap.md](docs/07-implementation-roadmap.md).
 
 **By design:**
+- **Seeded accounts don't have to change their password.** `seed:admin` and `seed:demo` take the password from environment variables, so it isn't a temporary one an admin handed out. To see the forced change, sign in as an admin, create an employee, and sign in as that employee.
 - **Sign-in is per browser tab.** The token is kept in `sessionStorage`, so closing the tab signs you out, and a new tab asks you to sign in again. Tokens expire after `JWT_EXPIRES_IN` (8 h), and there are no refresh tokens. See [ADR-004](docs/adr/ADR-004-jwt-bearer-with-token-version.md).
 - **Forgotten check-outs are not closed automatically.** An admin force-closes them from the Today overview. Until then the report flags them as "Open too long" after `MAX_SESSION_HOURS`, and their time counts only once they are closed (A-07).
 - **Admins can't reset their own password** through the admin reset. They use change password, which requires the current one, so a stolen admin token can't take over the account's password.
@@ -254,9 +253,6 @@ All required (P0) and P1 tasks are done, plus the P2 tasks T26–T28 (CSV export
 - **The employee filter** on the Attendance and Reports pages lists the first 100 employees by name.
 - **The live timer** on the dashboard uses the browser's clock. Recorded times always come from the server.
 - **The Content-Security-Policy allows inline scripts** (`'unsafe-inline'`). Next.js needs this for statically pre-rendered pages without nonces. The trade-off is in [docs/05-security-design.md](docs/05-security-design.md).
-
-**Assumptions:**
-- **The requirements are built on assumptions.** The original assignment brief isn't in the repository (T01). The assumptions are listed in [docs/01-requirements.md](docs/01-requirements.md) §7.
 
 ## Deployment
 
@@ -280,7 +276,7 @@ The app deploys through the provider websites, with no CLI needed: **MongoDB Atl
 
 | Document | Contents |
 |---|---|
-| [01 Requirements](docs/01-requirements.md) | Functional and non-functional requirements, roles, business rules, edge cases, **assumptions** |
+| [01 Requirements](docs/01-requirements.md) | Functional and non-functional requirements, roles, business rules, edge cases, design decisions, **traceability to the assignment brief** |
 | [02 Architecture](docs/02-architecture.md) | System and module structure, request lifecycle, frontend design, dependencies |
 | [03 Database design](docs/03-database-design.md) | Collections, indexes, constraints, atomic operations |
 | [04 API specification](docs/04-api-specification.md) | Endpoints, request/response contracts, error codes |

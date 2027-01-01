@@ -46,7 +46,8 @@ export default function NewEmployeePage() {
       setErrors({});
       setSaving(false);
       toast.success(`${created.fullName} was added`, {
-        description: 'Share the temporary password with them securely.',
+        description:
+          'Share the temporary password securely. They must change it when they first sign in.',
       });
       router.push(`/admin/employees/${created.id}`);
     } catch (err) {

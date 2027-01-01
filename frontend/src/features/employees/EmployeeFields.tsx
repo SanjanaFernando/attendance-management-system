@@ -3,6 +3,7 @@
 import { SelectField, TextField } from '@/components/Field';
 import type { Role } from '@/lib/types';
 import type { EmployeeFormValues } from './employee-form';
+import { TemporaryPasswordField } from './TemporaryPasswordField';
 
 /** The shared inputs of the create and edit forms. */
 export function EmployeeFields({
@@ -60,17 +61,15 @@ export function EmployeeFields({
           autoComplete="off"
         />
         {mode === 'create' && (
-          <TextField
+          <TemporaryPasswordField
             id="password"
             label="Temporary password"
-            type="password"
             required
             value={values.password}
-            onChange={(e) => onChange({ password: e.target.value })}
+            onChange={(password) => onChange({ password })}
             error={errors.password}
-            hint="8–72 characters with a letter and a digit. Share it with the employee securely."
+            hint="Generate one or type 8–72 characters with a letter and a digit. Share it securely: they must change it when they first sign in."
             disabled={disabled}
-            autoComplete="new-password"
           />
         )}
       </FormSection>

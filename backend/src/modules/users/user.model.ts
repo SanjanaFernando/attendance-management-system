@@ -26,6 +26,11 @@ export interface UserAttrs {
   phone: string | null;
   joinedOn: Date | null;
   tokenVersion: number;
+  /**
+   * Set when an admin sets the password (create, reset); cleared when the user changes it. While set,
+   * the API only allows /auth/me and changing the password (authenticate middleware).
+   */
+  mustChangePassword: boolean;
   lastLoginAt: Date | null;
   deactivatedAt: Date | null;
   deactivatedBy: Types.ObjectId | null;
@@ -62,6 +67,7 @@ const userSchema = new Schema<UserAttrs>(
     phone: { type: String, trim: true, maxlength: 20, match: /^[0-9+\-() ]+$/, default: null },
     joinedOn: { type: Date, default: null },
     tokenVersion: { type: Number, required: true, min: 0, default: 0 },
+    mustChangePassword: { type: Boolean, required: true, default: false },
     lastLoginAt: { type: Date, default: null },
     deactivatedAt: { type: Date, default: null },
     deactivatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },

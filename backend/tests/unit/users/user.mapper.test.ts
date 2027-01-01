@@ -12,6 +12,7 @@ function record(overrides: Partial<UserRecord> = {}): UserRecord {
     fullName: 'Asha Rao',
     role: 'EMPLOYEE',
     status: 'ACTIVE',
+    mustChangePassword: false,
     department: 'Operations',
     designation: 'Dispatcher',
     phone: '+91 98765 43210',
@@ -34,6 +35,7 @@ describe('toUserDTO', () => {
       email: 'asha.rao@lesstaxi.test',
       role: 'EMPLOYEE',
       status: 'ACTIVE',
+      mustChangePassword: false,
       department: 'Operations',
       designation: 'Dispatcher',
       phone: '+91 98765 43210',
@@ -61,6 +63,7 @@ describe('toUserDTO', () => {
         'email',
         'role',
         'status',
+        'mustChangePassword',
         'department',
         'designation',
         'phone',
@@ -72,6 +75,13 @@ describe('toUserDTO', () => {
       ].sort(),
     );
     expect(JSON.stringify(toUserDTO(leaky))).not.toMatch(/passwordHash|tokenVersion|\$2b\$/);
+  });
+
+  it('maps mustChangePassword, and treats a missing value (older documents) as false', () => {
+    expect(toUserDTO(record({ mustChangePassword: true })).mustChangePassword).toBe(true);
+    const legacy = { ...record() } as Partial<UserRecord>;
+    delete legacy.mustChangePassword;
+    expect(toUserDTO(legacy as UserRecord).mustChangePassword).toBe(false);
   });
 
   it('maps missing optional values to null', () => {

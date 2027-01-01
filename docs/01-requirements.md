@@ -1,7 +1,7 @@
 # 01 — Requirements
 
-> **Status:** v1.1. All P0 requirements are implemented (tasks T02–T21). P1 requirements FR-AUTH-04, FR-EMP-07/08, FR-ATT-07, FR-REP-02 and FR-UI-06/07 are implemented (T22–T25), as is P2 FR-REP-03 (CSV export, T26). Demo data (T27), a browser smoke test (T28) and a deployment guide (T29) have been added. Items not built yet are listed in the README under "Known limitations".
-> **Source note:** The original LessTaxi assignment brief is **not in this repository**. These requirements come from the engineering constraints in `CLAUDE.md` and the stated project goal (an HR and Attendance Management System). Anything that does not come directly from `CLAUDE.md` is marked as an **assumption** (§7). Check every assumption against the brief before implementation starts.
+> **Status:** v1.2. All P0 and P1 requirements are implemented, as is P2 FR-REP-03 (CSV export). v1.2 checked every requirement against the assignment brief (T01). It added the two requirements the brief asks for that were missing: FR-AUTH-07 (forced change of a temporary password) and FR-UI-08 (generate a temporary password), built in T30–T31. Items not built are listed in the README under "Known limitations".
+> **Source:** the LessTaxi *Software Engineer Trainee* technical assignment brief ("Build a Mini HR & Attendance Management System"), plus the engineering constraints in `CLAUDE.md`. §9 maps every item in the brief to the requirements here. Requirements the brief doesn't state are design decisions and are recorded in §7.
 
 ## 1. Purpose
 
@@ -67,12 +67,13 @@ Priority: **P0** = must have for submission, **P1** = should have, **P2** = nice
 | FR-AUTH-04 | An authenticated user can change their own password by supplying the current one. Doing so invalidates their other tokens. | P1 |
 | FR-AUTH-05 | Login is rate-limited against brute force. | P0 |
 | FR-AUTH-06 | There is no public self-registration. The first admin is created by a seed script. | P0 |
+| FR-AUTH-07 | A user whose password was set by an admin (account creation or reset) must change it after their first successful login, before they can use anything else. The API enforces this (`403 PASSWORD_CHANGE_REQUIRED`). The UI shows only a "Set your new password" screen. | P0 |
 
 ### 4.2 Employee management (EMP), admin only
 
 | ID | Requirement | Priority |
 |---|---|:-:|
-| FR-EMP-01 | Create an employee with employee code, full name, email, initial password, role, and optional department, designation, phone and joining date. | P0 |
+| FR-EMP-01 | Create an employee with employee code, full name, email, temporary password, role, and optional department, designation, phone and joining date. | P0 |
 | FR-EMP-02 | Email and employee code are unique across all users, including inactive ones. | P0 |
 | FR-EMP-03 | List employees with pagination, a text search (name / email / code) and filters (status, role, department). | P0 |
 | FR-EMP-04 | View a single employee. | P0 |
@@ -112,7 +113,8 @@ Priority: **P0** = must have for submission, **P1** = should have, **P2** = nice
 | FR-UI-04 | Admin employee list, create and edit pages, with a deactivate action. The reactivate action (FR-EMP-07) was added in T24. | P0 |
 | FR-UI-05 | Admin attendance list and summary report pages. | P0 |
 | FR-UI-06 | Responsive layout so employees can check in from a phone. | P1 |
-| FR-UI-07 | Change-password page. | P1 |
+| FR-UI-07 | Change-password page. It is also the forced first-login screen (FR-AUTH-07). | P1 |
+| FR-UI-08 | The create-employee and reset-password forms can generate a random temporary password that meets the policy. The admin can show and copy it. | P0 |
 
 ## 5. Non-functional requirements
 
@@ -149,6 +151,7 @@ Priority: **P0** = must have for submission, **P1** = should have, **P2** = nice
 | BR-12 | There must always be at least one `ACTIVE` `ADMIN`. An admin cannot deactivate or demote themselves. |
 | BR-13 | Changing a password (self or admin reset) increments `tokenVersion`, which invalidates outstanding tokens. Deactivation does the same. |
 | BR-14 | Open sessions older than `MAX_SESSION_HOURS` (default 16) are flagged as `exceedsMaxDuration` in reports. They are **not** auto-closed in the MVP (A-07). |
+| BR-15 | A password set by an admin is temporary: creating an account or resetting a password sets `mustChangePassword`. Only the user changing their own password clears it. While it is set, only `GET /auth/me` and `PATCH /auth/me/password` are allowed (FR-AUTH-07). Seeded accounts set their own password and are not flagged. |
 
 ### 6.2 Edge cases and expected behaviour
 
@@ -177,12 +180,12 @@ Priority: **P0** = must have for submission, **P1** = should have, **P2** = nice
 
 ## 7. Ambiguities and assumptions
 
-These are the points where the brief (not available) or common sense leaves a real choice. Each has a working assumption so design can continue.
+These are the points where the brief leaves a real choice. They were written before the brief was available and were checked against it in T01 (v1.2). Entries marked **Confirmed by brief** match what it says.
 
 | ID | Question | Working assumption | Impact if wrong |
 |---|---|---|---|
-| A-00 | What exactly does the LessTaxi brief require? | The scope in §2. | **High.** Re-check §4 against the brief before coding starts (task T01). |
-| A-01 | Can employees self-register? | No. Admins create accounts, and a seed script creates the first admin. | Low. A register endpoint could be added. |
+| A-00 | What exactly does the LessTaxi brief require? | **Confirmed by brief (T01):** the scope in §2, plus FR-AUTH-07 and FR-UI-08. See §9. | Resolved |
+| A-01 | Can employees self-register? | **Confirmed by brief:** no. "Only an administrator can create employee accounts." A seed script creates the first admin. | Resolved |
 | A-02 | Do admins record attendance? | Yes. Every user is an employee with an employee code. | Low |
 | A-03 | Who assigns employee codes? | The admin enters them. Format `^[A-Z0-9-]{3,20}$`. | Low. Could be auto-generated instead. |
 | A-04 | Which timezone defines a "day"? | **Confirmed:** a single company timezone, `Asia/Kolkata`, configured through `APP_TIMEZONE` (default `Asia/Kolkata`). | Medium. Per-employee timezones would need a schema field. |
@@ -190,11 +193,11 @@ These are the points where the brief (not available) or common sense leaves a re
 | A-06 | Can admins create or edit attendance manually (corrections)? | **Confirmed:** no arbitrary timestamp edits, because that conflicts with "server-generated timestamps". Only force-close at server time. | Medium. If corrections are required, add a separate audited "adjustment" record. |
 | A-07 | Should forgotten sessions auto-close? | No. They are flagged in reports and an admin can force-close them. | Low. A scheduled job could be added later. |
 | A-08 | Are late arrivals, absences or overtime needed? | No. That needs shift definitions, which are out of scope. Reports show worked time only. | Medium |
-| A-09 | Report export format? | JSON API plus an on-screen table. CSV is P2. | Low |
+| A-09 | Report export format? | **Confirmed by brief:** CSV/PDF export is an optional bonus. JSON API, on-screen table and CSV export are built. | Resolved |
 | A-10 | How is a password recovered? | An admin resets it (FR-EMP-08). No email infrastructure. | Low |
 | A-11 | Is department a managed list? | Free-text string, filterable by exact match. | Low |
 | A-12 | Is a deployment required? | **Confirmed:** local first. Optional deployment to Vercel + Render + Atlas is documented step by step in `08-deployment.md` (T29). | Medium. Affects the cookie vs bearer decision (ADR-004). |
-| A-13 | Is a forced password change required at first login? | Not in the MVP (P2 `mustChangePassword` flag). | Low |
+| A-13 | Is a forced password change required at first login? | **Changed by brief:** yes, required. "An employee must change the temporary password after the first successful login." Now FR-AUTH-07 (P0), built in T30. | Resolved |
 
 ## 8. Glossary
 
@@ -204,3 +207,40 @@ These are the points where the brief (not available) or common sense leaves a re
 | Open session | A session with `status: OPEN` (checked in, not yet checked out). |
 | Work date | The calendar date (`YYYY-MM-DD`) of the check-in in `APP_TIMEZONE`. |
 | Active user | A user with `status: ACTIVE`. |
+
+## 9. Traceability to the assignment brief
+
+| Brief item | Requirements | Where |
+|---|---|---|
+| **1. Login and user accounts** | | |
+| Secure login for administrators and employees | FR-AUTH-01, FR-AUTH-05, NFR-01 | `POST /auth/login`, login page |
+| Only an administrator can create employee accounts | FR-AUTH-06, FR-EMP-01 | `POST /employees` (ADMIN), no self-registration |
+| Admin enters basic details and generates a temporary password | FR-EMP-01, FR-UI-08 | Create employee form, **Generate** button |
+| Employee must change the temporary password after the first successful login | FR-AUTH-07, BR-15 | `authenticate` middleware (`403 PASSWORD_CHANGE_REQUIRED`), "Set your new password" screen |
+| Logout, and pages protected by role | FR-AUTH-02, §3.1 | Sign out in the sidebar. `RequireRole` in the UI, `authorize('ADMIN')` in the API |
+| **2. Employee management (Admin)** | | |
+| Add, view, edit and deactivate employee records | FR-EMP-01, 04, 05, 06 (and 07 reactivate) | `/admin/employees` pages, `/employees` API |
+| Employee list with a simple search by name | FR-EMP-03 | Search by name, email or code |
+| Employee profile: employee ID, full name, email, phone, department, designation | FR-EMP-04 | Employee detail page |
+| **3. Attendance (Employee)** | | |
+| Check in and check out | FR-ATT-01, 02 | Dashboard |
+| Today's activity and attendance history | FR-ATT-04, 05, FR-UI-02, 03 | Dashboard, My attendance page |
+| Multiple work sessions on the same day | FR-ATT-03, BR-06 | Partial unique index (one *open* session) |
+| No check-in while checked in, no check-out without a check-in | EC-01, EC-02, EC-03, EC-04 | `409 ALREADY_CHECKED_IN` / `409 NO_OPEN_SESSION` |
+| Timestamps recorded on the server, no GPS | BR-07, EC-05 | Server clock only. Client timestamps are rejected. |
+| **4. Attendance report (Admin)** | | |
+| Select an employee and a month | FR-REP-01, FR-UI-05 | Reports page: employee filter and month picker |
+| Daily sessions and total hours per day | FR-REP-01 | A report row per day, which expands to that day's sessions |
+| Total working hours for the month | FR-REP-01 | "Total worked" card (the total for the selected employee and month) |
+| **Important expectations** | | |
+| Clear, responsive, easy-to-use interface | FR-UI-06, NFR-08 | Sidebar on desktop, navigation sheet on mobile |
+| Employees only see and manage their own attendance | §3.1, EC-12 | Self routes never take a user id. Admin routes return 403. |
+| Server-side validation and clear errors | NFR-03, NFR-05 | Zod on every route, one error envelope |
+| **Security and code quality** | | |
+| bcrypt, secrets in environment variables | NFR-01 | `lib/password.ts`, `config/env.ts` |
+| Auth middleware and role-based authorization | §3.1 | `authenticate`, `authorize` |
+| Clear database design, organised code | NFR-04, `03-database-design.md` | Modules: routes → controllers → services → models |
+| README with setup and run instructions | — | `README.md` |
+| **Optional / bonus** | | |
+| Dashboard summary cards, CSV export | FR-REP-02, FR-REP-03 | Admin "Today" overview, report CSV download |
+

@@ -26,7 +26,12 @@ export function createAuthRouter(config: AppConfig): Router {
     controller.login,
   );
 
-  const requireToken = authenticate({ jwtSecret: config.JWT_SECRET });
+  // The two routes a user with an admin-set temporary password may use: they must be able to see
+  // who they are and change the password (FR-AUTH-07). Every other route refuses them.
+  const requireToken = authenticate({
+    jwtSecret: config.JWT_SECRET,
+    allowPendingPasswordChange: true,
+  });
 
   router.get('/auth/me', requireToken, controller.me);
 

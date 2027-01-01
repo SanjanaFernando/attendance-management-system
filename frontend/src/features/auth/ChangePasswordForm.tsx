@@ -32,8 +32,17 @@ export function validateChangePassword(v: Values): Partial<Record<keyof Values, 
 /**
  * Change own password (FR-AUTH-04, FR-UI-07). On success this tab gets a new token and stays signed
  * in; every other session of the user is signed out.
+ *
+ * `temporary`: the forced first change of an admin-set password (FR-AUTH-07). The "current" field is
+ * labelled as the temporary password, and `onChanged` runs on success (the screen is replaced then).
  */
-export function ChangePasswordForm() {
+export function ChangePasswordForm({
+  temporary = false,
+  onChanged,
+}: {
+  temporary?: boolean;
+  onChanged?: () => void;
+} = {}) {
   const { changePassword } = useAuth();
   const [values, setValues] = useState<Values>(EMPTY);
   const [errors, setErrors] = useState<Partial<Record<keyof Values, string>>>({});
@@ -54,6 +63,7 @@ export function ChangePasswordForm() {
     setSubmitting(true);
     try {
       await changePassword(values.currentPassword, values.newPassword);
+      onChanged?.();
       setNotice({
         tone: 'success',
         text: 'Password changed. You stay signed in here; other devices were signed out.',
@@ -65,7 +75,9 @@ export function ChangePasswordForm() {
         setNotice({
           tone: 'error',
           text: errorMessage(err, {
-            INVALID_CURRENT_PASSWORD: 'Your current password is incorrect.',
+            INVALID_CURRENT_PASSWORD: temporary
+              ? 'The temporary password is incorrect.'
+              : 'Your current password is incorrect.',
             RATE_LIMITED: 'Too many failed attempts. Please wait a few minutes and try again.',
           }),
         });
@@ -82,7 +94,7 @@ export function ChangePasswordForm() {
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       <TextField
         id="currentPassword"
-        label="Current password"
+        label={temporary ? 'Temporary password' : 'Current password'}
         type="password"
         autoComplete="current-password"
         required
@@ -118,7 +130,7 @@ export function ChangePasswordForm() {
         disabled={submitting}
       />
       <Button type="submit" disabled={submitting} className="w-full sm:w-auto">
-        {submitting ? 'Changing…' : 'Change password'}
+        {submitting ? 'Changing…' : temporary ? 'Set password and continue' : 'Change password'}
       </Button>
     </form>
   );

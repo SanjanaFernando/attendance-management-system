@@ -15,6 +15,7 @@ export function makeUser(overrides: Partial<UserDTO> = {}): UserDTO {
     email: 'asha@lesstaxi.test',
     role: 'EMPLOYEE',
     status: 'ACTIVE',
+    mustChangePassword: false,
     department: null,
     designation: null,
     phone: null,

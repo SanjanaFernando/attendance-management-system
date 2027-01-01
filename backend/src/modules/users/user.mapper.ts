@@ -9,6 +9,8 @@ export interface UserDTO {
   email: string;
   role: Role;
   status: UserStatus;
+  /** The user must replace an admin-set temporary password before using the app. */
+  mustChangePassword: boolean;
   department: string | null;
   designation: string | null;
   phone: string | null;
@@ -64,6 +66,8 @@ export function toUserDTO(user: UserRecord): UserDTO {
     email: user.email,
     role: user.role,
     status: user.status,
+    // Documents created before the field existed have no value: they were never given a temporary one.
+    mustChangePassword: user.mustChangePassword ?? false,
     department: user.department ?? null,
     designation: user.designation ?? null,
     phone: user.phone ?? null,

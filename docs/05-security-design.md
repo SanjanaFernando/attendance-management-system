@@ -54,10 +54,12 @@ flowchart TD
     B -- no --> X1[401 UNAUTHENTICATED]
     B -- yes --> C{jwt.verify<br/>algorithms: HS256<br/>exp valid?}
     C -- no --> X1
-    C -- yes --> D[Load user by sub<br/>status, role, tokenVersion]
+    C -- yes --> D[Load user by sub<br/>status, role, tokenVersion,<br/>mustChangePassword]
     D --> E{exists AND ACTIVE<br/>AND tokenVersion == tv?}
     E -- no --> X1
-    E -- yes --> F[req.auth = userId, role from DB]
+    E -- yes --> P{mustChangePassword AND route is not<br/>/auth/me or change password?}
+    P -- yes --> X3[403 PASSWORD_CHANGE_REQUIRED]
+    P -- no --> F[req.auth = userId, role from DB]
     F --> G{Route requires ADMIN?}
     G -- yes, role != ADMIN --> X2[403 FORBIDDEN]
     G -- no / ok --> H[Validate input → controller → service]
@@ -89,6 +91,8 @@ The per-request lookup costs one indexed `_id` read. That's acceptable at this s
 - Passwords are never logged and never echoed back in errors.
 - A dummy hash is compared when the user doesn't exist, which prevents user enumeration by timing.
 - **Change own password** (`PATCH /auth/me/password`) requires the current password, is rate-limited per user (failed attempts only), and increments `tokenVersion`: every other session is signed out and the caller gets a new token. A wrong current password (`401 INVALID_CURRENT_PASSWORD`) does not end the session.
+- **Temporary passwords must be replaced** (FR-AUTH-07). A password set by an admin (create or reset) sets `mustChangePassword`. Until the user changes it, `authenticate` refuses every route except `/auth/me` and change password with `403 PASSWORD_CHANGE_REQUIRED`. The check is on by default, and only those two routes opt out, so a route added later cannot skip it. The frontend's "Set your new password" screen is for usability only (API spec §2.6).
+- **Generated temporary passwords.** The admin forms offer a Generate button: 12 characters from the browser's CSPRNG (`crypto.getRandomValues`, rejection sampling), without look-alike characters, always meeting the policy. The password is created in the admin's browser and sent once over HTTPS. It is never stored in plain text, and the employee must replace it.
 - **Admin reset** sets a temporary password and increments `tokenVersion`. It is refused on the admin's own account (`409 CANNOT_MODIFY_SELF`), so a stolen admin token cannot set that account's password without knowing the current one.
 
 ## 3. Authorization model
@@ -102,6 +106,7 @@ The per-request lookup costs one indexed `_id` read. That's acceptable at this s
 | Employees cannot escalate | `PATCH /employees/:id` is admin-only. There is no self-update of `role`/`status`. Strict schemas reject extra keys (mass assignment). |
 | Admin safety rails | No self-deactivation, self-demotion or self-reset via the admin reset. Last-admin guard. |
 | Inactive users | Blocked at `authenticate`, before any handler runs. |
+| Temporary passwords | Blocked at `authenticate` (`403 PASSWORD_CHANGE_REQUIRED`) until changed, except `/auth/me` and change password. |
 
 ## 4. Threat model and mitigations
 

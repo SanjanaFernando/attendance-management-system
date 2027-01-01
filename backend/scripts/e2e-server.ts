@@ -1,6 +1,7 @@
 /**
  * Self-contained API for the Playwright smoke test (T28). Never touches a real database:
- * it starts a throwaway in-memory MongoDB replica set, seeds one employee, and serves the API.
+ * it starts a throwaway in-memory MongoDB replica set, seeds two employees (one still holding an
+ * admin-set temporary password), and serves the API.
  * Usage: npm run e2e:server -w backend   (started automatically by `npm run test:e2e`)
  */
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
@@ -17,6 +18,14 @@ const E2E_EMPLOYEE = {
   password: 'E2e-passw0rd',
   fullName: 'E2E Employee',
   employeeCode: 'E2E-0001',
+};
+
+/** An employee an admin just created: they must replace the temporary password (FR-AUTH-07). */
+const E2E_NEW_EMPLOYEE = {
+  email: 'e2e.new@lesstaxi.test',
+  password: 'E2e-temp-pass1',
+  fullName: 'E2E Newstarter',
+  employeeCode: 'E2E-0002',
 };
 
 async function main(): Promise<void> {
@@ -40,6 +49,14 @@ async function main(): Promise<void> {
     fullName: E2E_EMPLOYEE.fullName,
     passwordHash: await hashPassword(E2E_EMPLOYEE.password, config.BCRYPT_COST),
     role: 'EMPLOYEE',
+  });
+  await User.create({
+    email: E2E_NEW_EMPLOYEE.email,
+    employeeCode: E2E_NEW_EMPLOYEE.employeeCode,
+    fullName: E2E_NEW_EMPLOYEE.fullName,
+    passwordHash: await hashPassword(E2E_NEW_EMPLOYEE.password, config.BCRYPT_COST),
+    role: 'EMPLOYEE',
+    mustChangePassword: true,
   });
 
   const server = createApp(config).listen(config.PORT, () => {

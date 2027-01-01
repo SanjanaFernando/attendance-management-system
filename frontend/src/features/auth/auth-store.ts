@@ -86,7 +86,8 @@ export class AuthStore {
   /**
    * PATCH /auth/me/password. The API revokes every older token, including the current one, and returns
    * a new one, which replaces the stored token so this tab stays signed in. Other tabs and devices are
-   * signed out on their next request (FR-AUTH-04).
+   * signed out on their next request (FR-AUTH-04). The API also clears mustChangePassword, so a user who
+   * was replacing a temporary password now gets the full app (FR-AUTH-07).
    */
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
     const { data } = await this.api.patch<TokenResponse>('/auth/me/password', {
@@ -94,6 +95,10 @@ export class AuthStore {
     });
     this.token = data.accessToken;
     this.storage.write(data.accessToken);
+    const { user } = this.snapshot;
+    if (user?.mustChangePassword) {
+      this.set({ status: 'authenticated', user: { ...user, mustChangePassword: false } });
+    }
   }
 
   logout(): void {

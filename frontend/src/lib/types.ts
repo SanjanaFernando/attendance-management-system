@@ -13,6 +13,8 @@ export interface UserDTO {
   email: string;
   role: Role;
   status: UserStatus;
+  /** Must replace an admin-set temporary password before using the app (the API enforces it). */
+  mustChangePassword: boolean;
   department: string | null;
   designation: string | null;
   phone: string | null;
@@ -75,6 +77,7 @@ export type ApiErrorCode =
   | 'INVALID_CREDENTIALS'
   | 'INVALID_CURRENT_PASSWORD'
   | 'FORBIDDEN'
+  | 'PASSWORD_CHANGE_REQUIRED'
   | 'NOT_FOUND'
   | 'CONFLICT'
   | 'DUPLICATE_EMAIL'

@@ -10,6 +10,7 @@ const user: UserDTO = {
   email: 'asha@lesstaxi.test',
   role: 'EMPLOYEE',
   status: 'ACTIVE',
+  mustChangePassword: false,
   department: null,
   designation: null,
   phone: null,
@@ -208,6 +209,22 @@ describe('AuthStore.changePassword', () => {
     await store.restore();
     const [, next] = fetchImpl.mock.calls[2]!;
     expect((next!.headers as Record<string, string>).Authorization).toBe('Bearer new.token.value');
+  });
+
+  it('clears mustChangePassword after a successful change (FR-AUTH-07)', async () => {
+    const pending = { ...user, mustChangePassword: true };
+    const { store } = setup('old.token.value', (url, init) =>
+      url.endsWith('/auth/me') ? json(200, { data: pending }) : ok(url, init),
+    );
+    await store.restore();
+    expect(store.getSnapshot().user?.mustChangePassword).toBe(true);
+
+    await store.changePassword('Temp-pass-1', 'New-pass-2');
+
+    expect(store.getSnapshot()).toEqual({
+      status: 'authenticated',
+      user: { ...pending, mustChangePassword: false },
+    });
   });
 
   it('keeps the session (and token) when the current password is wrong', async () => {

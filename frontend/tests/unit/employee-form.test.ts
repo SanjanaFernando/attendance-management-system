@@ -17,6 +17,7 @@ const employee: UserDTO = {
   email: 'asha@lesstaxi.test',
   role: 'EMPLOYEE',
   status: 'ACTIVE',
+  mustChangePassword: false,
   department: 'Ops',
   designation: null,
   phone: null,

@@ -81,6 +81,7 @@ Test configuration: `BCRYPT_COST=4`, a fixed `JWT_SECRET`, `APP_TIMEZONE=Asia/Ko
 | Change password: success | 200 with a new token, old token 401, new password logs in (`change-password.test.ts`) |
 | Change password: two concurrent changes | One 200, one 401 |
 | Change password: rate limit | 429 after MAX failed attempts, counted per user, successes not counted |
+| Temporary password (FR-AUTH-07, `password-change-required.test.ts`) | An account created through the API logs in with `mustChangePassword: true`. `/auth/me` works. Check-in, check-out, own history and status, `/employees`, own employee record and `/reports/today` all return `403 PASSWORD_CHANGE_REQUIRED`, for a new admin too. A wrong temporary password keeps the flag. A successful change clears it, check-in then works, and later logins stay unflagged. An admin reset sets it again. Seeded users and documents without the field are not affected. |
 
 ### 6.2 Permission matrix (table-driven)
 
@@ -170,7 +171,7 @@ CSV export (`summary-export.test.ts`): headers (`text/csv`, attachment filename,
 | `error-message.test.ts` | User-facing messages, never raw server text |
 | `security-headers.test.ts` | CSP directives (dev vs prod, HTTPS-only upgrade, API origin) and hardening headers |
 
-`api-client.test.ts` also covers file downloads (`download()`, used by the CSV export) and that `401 INVALID_CURRENT_PASSWORD` does **not** sign the user out. `password-policy.test.ts` covers the client mirror of the password policy.
+`api-client.test.ts` also covers file downloads (`download()`, used by the CSV export) and that `401 INVALID_CURRENT_PASSWORD` does **not** sign the user out. `password-policy.test.ts` covers the client mirror of the password policy, and `generateTemporaryPassword`: 500 samples all meet the policy, with no look-alike characters, and all differ. A degenerate random source still gives a letter and a digit. `auth-store.test.ts` checks that a successful change clears `mustChangePassword`.
 
 **Component tests (T25), Testing Library + jsdom, in `tests/components/`:**
 
@@ -182,6 +183,8 @@ Components render inside the real `AuthProvider` with an injected `AuthStore` wh
 | `RequireRole` | Redirects an employee away from an admin page without rendering it. Renders for an admin. Renders nothing before the session is known. |
 | `LoginForm` | Browser validation blocks invalid input before any request. Generic message on 401 (and the password is cleared), validation message on 400, wait time on 429. Trimmed email, redirect to the role's home or a safe `?next=`, external `?next=` ignored. Button disabled while signing in. |
 | `ChangePasswordForm` | Client validation (no request). Same-as-current refused. Success stores the new token and clears the form. Wrong current password keeps the session. API field errors shown on the field. Rate limiting explained. |
+| `AppShell` with a temporary password (`PasswordChangeRequired.test.tsx`) | Only the "Set your new password" screen is shown: no navigation, no page content. A successful change shows the app. A wrong temporary password keeps the screen and explains. Sign out works. An unflagged user sees the app directly. |
+| `TemporaryPasswordField` | Starts hidden and empty. **Generate** fills in a password that meets the policy and shows it, and a second click gives a different one. Show/Hide toggles visibility. A typed password still works. |
 | `ResetPasswordSection` | Policy enforced before calling the API. Confirmation dialog before sending; Cancel sends nothing and keeps the typed password. 204 → success message, field cleared. API errors shown. |
 | `TodayOverview` | Counts and the checked-in list (oldest first, "Open too long", earlier-day sessions). Force-close only after confirming in the dialog (nothing is sent before), then reload. Cancel closes the dialog and sends nothing. 409 explained. Empty state. |
 | `useAutoRefresh` | Refreshes on each interval while the tab is visible. Pauses while hidden and refreshes at once when shown again. Stops after unmount. |
@@ -194,15 +197,16 @@ Components render inside the real `AuthProvider` with an injected `AuthStore` wh
 |---|---|
 | Wrong password | Error alert shown, still on `/login` |
 | Login → check-in → check-out | Lands on `/dashboard`, the card goes *Not checked in → Checked in → Not checked in*, and after a reload *Sessions today* is 1 (so the state came from the server) |
+| Temporary password (FR-AUTH-07) | A user with `mustChangePassword` sees only *Set your new password*, with no Check in button. After changing the password, the dashboard appears. |
 
-`frontend/playwright.config.ts` starts two servers. `backend/scripts/e2e-server.ts` serves the API on :4100 with a fresh `MongoMemoryReplSet` and one seeded employee. A production build of the web app (`next build` into `.next-e2e`, then `next start`) serves on :3100. The test runs in Chromium only, with one worker. Nothing is shared with the dev setup (ports 3000/4000, `.env`, `.next`).
+`frontend/playwright.config.ts` starts two servers. `backend/scripts/e2e-server.ts` serves the API on :4100 with a fresh `MongoMemoryReplSet` and two seeded employees, one of them still holding a temporary password. A production build of the web app (`next build` into `.next-e2e`, then `next start`) serves on :3100. The test runs in Chromium only, with one worker. Nothing is shared with the dev setup (ports 3000/4000, `.env`, `.next`).
 
 Demo data (`seed:demo`, T27) is covered by `backend/tests/integration/demo/seed-demo.test.ts`: it creates users and sessions, the sessions are valid, don't overlap and aren't in the future, a second run is idempotent, the script refuses production, and it refuses to touch a non-demo user holding a demo code.
 
 ## 8. Manual E2E checklist (before submission)
 
-1. Seed admin → log in as admin → create an employee.
-2. Log in as the employee in another browser → check in → reload (status persists) → check out → check in again.
+1. Seed admin → log in as admin → create an employee, using **Generate** for the temporary password.
+2. Log in as the employee in another browser → you must set a new password first → check in → reload (status persists) → check out → check in again.
 3. As admin: see the employee in "currently checked in" → force-close → the summary report shows two sessions.
 4. Deactivate the employee while they're checked in → their next action redirects to login, and their session is closed.
 5. As the employee, try an admin URL directly → redirected, and the API returns 403 (check in devtools).

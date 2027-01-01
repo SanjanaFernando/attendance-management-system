@@ -71,7 +71,8 @@ export async function getCurrentUser(userId: string): Promise<UserDTO> {
 }
 
 /**
- * Changes the caller's own password (FR-AUTH-04, API spec §3.4). Incrementing tokenVersion revokes every
+ * Changes the caller's own password (FR-AUTH-04, API spec §3.4). Also clears mustChangePassword, which
+ * completes the forced change of an admin-set temporary password (FR-AUTH-07). Incrementing tokenVersion revokes every
  * outstanding token, including the one used for this request, so a fresh token is returned (BR-13).
  *
  * The write is conditional on the hash that was just verified and on the user still being ACTIVE. If a
@@ -93,7 +94,10 @@ export async function changePassword(
   const updated = await User.findOneAndUpdate(
     { _id: user._id, passwordHash: user.passwordHash, status: 'ACTIVE' },
     {
-      $set: { passwordHash: await hashPassword(input.newPassword, settings.bcryptCost) },
+      $set: {
+        passwordHash: await hashPassword(input.newPassword, settings.bcryptCost),
+        mustChangePassword: false,
+      },
       $inc: { tokenVersion: 1 },
     },
     { returnDocument: 'after' },

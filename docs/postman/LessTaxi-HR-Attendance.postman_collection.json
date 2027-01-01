@@ -62,7 +62,7 @@
             "auth": {
               "type": "noauth"
             },
-            "description": "Rate-limited per email and IP. Returns { data: { accessToken, tokenType, expiresIn, user } }."
+            "description": "Rate-limited per email and IP. Returns { data: { accessToken, tokenType, expiresIn, user } }. If user.mustChangePassword is true, only GET /auth/me and PATCH /auth/me/password work until the password is changed (other routes: 403 PASSWORD_CHANGE_REQUIRED)."
           },
           "response": [],
           "event": [
@@ -292,7 +292,7 @@
                 }
               }
             },
-            "description": "Required: employeeCode (3–20 chars, A-Z 0-9 -), fullName, email, password. role defaults to EMPLOYEE. Saves the new id to employeeId."
+            "description": "Required: employeeCode (3–20 chars, A-Z 0-9 -), fullName, email, password (temporary: the employee must change it at first sign-in). role defaults to EMPLOYEE. Saves the new id to employeeId."
           },
           "response": [],
           "event": [
@@ -429,7 +429,7 @@
                 }
               }
             },
-            "description": "Sets a temporary password and revokes the employee's tokens. Returns 204."
+            "description": "Sets a temporary password and revokes the employee's tokens. The employee must change it at next sign-in (mustChangePassword). Returns 204."
           },
           "response": []
         }
