@@ -1,8 +1,9 @@
-import type { Role } from './types';
-
-/** Where each role lands after logging in (architecture §5.2). */
-export function homeFor(role: Role): string {
-  return role === 'ADMIN' ? '/admin' : '/dashboard';
+/**
+ * Where users land after logging in (architecture §5.2). Both roles share /dashboard; admins
+ * see the extra admin panel there.
+ */
+export function homeFor(): string {
+  return '/dashboard';
 }
 
 /**

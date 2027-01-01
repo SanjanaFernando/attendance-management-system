@@ -35,7 +35,7 @@ An internal tool for LessTaxi:
   - deactivate and reactivate an employee;
   - set a temporary password for an employee.
 - Deactivating someone signs them out at once and closes their open session. Their history is kept.
-- A "Today" overview on the admin home page: who is checked in right now (including sessions forgotten since an earlier day), how many attended today, and a **force-close** action for forgotten check-outs. The close time is always the server's.
+- A "Today" overview on the dashboard (admins only): who is checked in right now (including sessions forgotten since an earlier day), how many attended today, and a **force-close** action for forgotten check-outs. The close time is always the server's.
 - See all attendance, filtered by employee, dates and status.
 - Run a summary report: worked time, sessions, and first in and last out per employee per day. Sessions that are still open, or open too long, are flagged. The report downloads as CSV.
 
@@ -111,7 +111,7 @@ npm run dev -w backend     # API on http://localhost:4000 (check http://localhos
 npm run dev -w frontend    # web app on http://localhost:3000
 ```
 
-Open **http://localhost:3000** and sign in with the seeded admin. You land on the admin home page.
+Open **http://localhost:3000** and sign in with the seeded admin. You land on the dashboard, which shows your own check-in card and, below it, the team's Today overview and links to the admin pages.
 1. Create an employee under **Employees → New employee**.
 2. Sign in as them in a private/incognito window. Sign-in lasts for that tab only.
 3. Check in and out from their dashboard.

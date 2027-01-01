@@ -12,7 +12,7 @@ export default function HomePage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (status === 'authenticated' && user) router.replace(homeFor(user.role));
+    if (status === 'authenticated' && user) router.replace(homeFor());
     else if (status === 'anonymous' || status === 'unreachable') router.replace('/login');
   }, [status, user, router]);
 

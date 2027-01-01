@@ -71,7 +71,7 @@ describe('<LoginForm>', () => {
     const { submit, requests } = setup(() => loggedIn('ADMIN'));
     submit();
 
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/admin'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/dashboard'));
     expect(requests[0]).toMatchObject({
       method: 'POST',
       path: '/auth/login',

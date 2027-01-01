@@ -24,11 +24,11 @@ export function LoginForm() {
     setSubmitting(true);
     setError(null);
     try {
-      const user = await login(email.trim(), password);
+      await login(email.trim(), password);
       // Read ?next= at submit time instead of useSearchParams(), which would need a Suspense boundary
       // on this prerendered route.
       const next = safeNextPath(new URLSearchParams(window.location.search).get('next'));
-      router.replace(next ?? homeFor(user.role));
+      router.replace(next ?? homeFor());
     } catch (err) {
       setError(loginErrorMessage(err));
     } finally {

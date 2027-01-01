@@ -241,19 +241,17 @@ A small in-house middleware writes one JSON line per request (`requestId`, metho
 
 ```mermaid
 flowchart TD
-    L["/login"] -->|EMPLOYEE| D["/dashboard"]
-    L -->|ADMIN| AD["/admin"]
+    L["/login"] -->|both roles| D["/dashboard"]
     D --> H["/attendance"]
     D --> P["/account/password"]
-    AD --> E["/admin/employees"]
+    D -->|ADMIN| E["/admin/employees"]
     E --> EN["/admin/employees/new"]
     E --> ED["/admin/employees/[id]"]
-    AD --> AA["/admin/attendance"]
-    AD --> AR["/admin/reports"]
-    AD --> D
+    D -->|ADMIN| AA["/admin/attendance"]
+    D -->|ADMIN| AR["/admin/reports"]
 ```
 
-Admins can also use `/dashboard` and `/attendance` for their own attendance.
+`/dashboard` is the home page for both roles. Everyone gets their own check-in/out card and today's sessions. Admins also get the team's Today overview (with force-close) and links to the admin pages. `/admin` redirects to `/dashboard` so old links keep working.
 
 ### 5.3 Frontend folder structure
 
@@ -271,7 +269,7 @@ frontend/src/
 │   ├── auth/                         AuthStore, AuthProvider/useAuth, AppShell, LoginForm, RequireRole, ChangePasswordForm
 │   ├── attendance/                   attendance-api, today-summary, CheckInOutCard, SessionsTable, SessionStatusBadge
 │   ├── employees/                    employees-api, employee-form, EmployeeFields, EmployeeDetail, ResetPasswordSection
-│   └── admin/                        admin-api (sessions, summary, CSV, today, force-close), EmployeeSelect, TodayOverview
+│   └── admin/                        admin-api (sessions, summary, CSV, today, force-close), EmployeeSelect, TodayOverview, AdminPanel
 └── lib/
     ├── api-client.ts                 typed fetch wrapper → ApiError (incl. NETWORK_ERROR / BAD_RESPONSE)
     ├── types.ts                      DTO types mirroring 04-api-specification.md

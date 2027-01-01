@@ -18,7 +18,7 @@ export function RequireRole({ role, children }: { role: Role; children: React.Re
   const allowed = user?.role === role;
 
   useEffect(() => {
-    if (user && !allowed) router.replace(homeFor(user.role));
+    if (user && !allowed) router.replace(homeFor());
   }, [user, allowed, router]);
 
   if (!allowed) {

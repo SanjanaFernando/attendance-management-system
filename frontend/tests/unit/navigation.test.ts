@@ -4,9 +4,8 @@ import { ApiError } from '@/lib/api-client';
 import { homeFor, safeNextPath } from '@/lib/navigation';
 
 describe('homeFor', () => {
-  it('sends admins to /admin and employees to /dashboard', () => {
-    expect(homeFor('ADMIN')).toBe('/admin');
-    expect(homeFor('EMPLOYEE')).toBe('/dashboard');
+  it('sends every role to /dashboard', () => {
+    expect(homeFor()).toBe('/dashboard');
   });
 });
 

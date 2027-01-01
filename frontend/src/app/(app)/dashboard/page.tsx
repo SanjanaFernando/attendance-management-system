@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Alert } from '@/components/Alert';
 import { Button } from '@/components/Button';
+import { AdminPanel } from '@/features/admin/AdminPanel';
 import { useAuth } from '@/features/auth/auth-context';
 import { getCurrentAttendance, getMySessions } from '@/features/attendance/attendance-api';
 import { CheckInOutCard } from '@/features/attendance/CheckInOutCard';
@@ -10,7 +11,10 @@ import { SessionsTable } from '@/features/attendance/SessionsTable';
 import { errorMessage } from '@/lib/error-message';
 import { useApiResource } from '@/lib/use-api-resource';
 
-/** Employee dashboard (FR-UI-02): check in/out, today's totals and today's sessions. */
+/**
+ * Home page for every role (FR-UI-02): check in/out, today's totals and today's sessions. Admins
+ * also get the team's Today overview and links to the admin pages.
+ */
 export default function DashboardPage() {
   const { api, user } = useAuth();
 
@@ -77,6 +81,8 @@ export default function DashboardPage() {
           <p className="py-6 text-center text-sm text-slate-400">Loading…</p>
         )}
       </section>
+
+      {user?.role === 'ADMIN' && <AdminPanel />}
     </div>
   );
 }

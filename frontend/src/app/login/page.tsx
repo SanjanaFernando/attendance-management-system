@@ -12,7 +12,7 @@ export default function LoginPage() {
 
   // Already signed in (e.g. opened /login in a tab with a live session): go home instead.
   useEffect(() => {
-    if (status === 'authenticated' && user) router.replace(homeFor(user.role));
+    if (status === 'authenticated' && user) router.replace(homeFor());
   }, [status, user, router]);
 
   return (
